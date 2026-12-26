@@ -1,60 +1,49 @@
 <script lang="ts">
   import { enhance } from '$app/forms';
   import type { ActionData } from './$types';
+  import AuthShell from '$lib/components/auth-shell.svelte';
 
   let { form }: { form: ActionData } = $props();
   let loading = $state(false);
 </script>
 
 <svelte:head>
-  <title>Sign In — Total Soccer Manager</title>
+  <title>Entrar — Total Soccer Manager</title>
 </svelte:head>
 
-<div class="flex min-h-[60vh] items-center justify-center">
-  <div class="card bg-base-200 w-full max-w-sm shadow-xl">
-    <div class="card-body">
-      <h2 class="card-title text-2xl">Sign In</h2>
+<AuthShell image="/landing/fans.jpg" quote="La grada te está esperando.">
+  <h1 class="text-3xl font-black">Bienvenido de vuelta</h1>
+  <p class="mt-1 text-sm text-slate-400">Tu club sigue donde lo dejaste.</p>
 
-      {#if form?.error}
-        <div role="alert" class="alert alert-error">
-          <span>{form.error}</span>
-        </div>
-      {/if}
+  {#if form?.error}
+    <div role="alert" class="alert alert-error mt-4 text-sm"><span>{form.error}</span></div>
+  {/if}
 
-      <form
-        method="POST"
-        use:enhance={() => {
-          loading = true;
-          return async ({ update }) => {
-            loading = false;
-            await update();
-          };
-        }}
-      >
-        <div class="form-control mb-2">
-          <label class="label" for="email"><span class="label-text">Email</span></label>
-          <input id="email" name="email" type="email" class="input input-bordered" required />
-        </div>
+  <form
+    method="POST"
+    class="mt-6 space-y-4"
+    use:enhance={() => {
+      loading = true;
+      return async ({ update }) => {
+        loading = false;
+        await update();
+      };
+    }}
+  >
+    <label class="form-control">
+      <span class="label-text text-slate-300 mb-1">Correo electrónico</span>
+      <input name="email" type="email" autocomplete="email" class="input input-bordered bg-white/5 border-white/15" required />
+    </label>
+    <label class="form-control">
+      <span class="label-text text-slate-300 mb-1">Contraseña</span>
+      <input name="password" type="password" autocomplete="current-password" class="input input-bordered bg-white/5 border-white/15" required />
+    </label>
+    <button type="submit" class="btn w-full border-0 bg-amber-400 text-slate-900 hover:bg-amber-300 shadow-[0_4px_0_#b45309]" disabled={loading}>
+      {loading ? 'Entrando…' : 'Entrar'}
+    </button>
+  </form>
 
-        <div class="form-control mb-4">
-          <label class="label" for="password"><span class="label-text">Password</span></label>
-          <input
-            id="password"
-            name="password"
-            type="password"
-            class="input input-bordered"
-            required
-          />
-        </div>
-
-        <button type="submit" class="btn btn-primary w-full" disabled={loading}>
-          {loading ? 'Signing in…' : 'Sign in'}
-        </button>
-      </form>
-
-      <p class="text-center text-sm">
-        No account? <a href="/signup" class="link link-primary">Sign up</a>
-      </p>
-    </div>
-  </div>
-</div>
+  <p class="mt-6 text-center text-sm text-slate-400">
+    ¿Primera vez? <a href="/signup" class="link text-amber-300">Crea tu club gratis</a>
+  </p>
+</AuthShell>

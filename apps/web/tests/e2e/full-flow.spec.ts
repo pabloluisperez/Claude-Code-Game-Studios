@@ -22,9 +22,9 @@ test.describe('Cascada FC — full MVP flow', () => {
 
     // ── 1. Sign up ────────────────────────────────────────────────────
     await page.goto('/signup');
-    await page.getByLabel(/username/i).fill(username);
-    await page.getByLabel(/email/i).fill(email);
-    await page.getByLabel(/password/i).fill(password);
+    await page.getByLabel(/usuario|username/i).fill(username);
+    await page.getByLabel(/correo|email/i).fill(email);
+    await page.getByLabel(/contraseña|password/i).fill(password);
     await page.getByRole('button', { name: /sign up|crear/i }).click();
 
     // ── 2. Land on dashboard (or somewhere authenticated) ─────────────

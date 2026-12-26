@@ -41,9 +41,9 @@ test.describe('Sprint 7 happy-path smoke', () => {
 
     // ── Stage 1: Signup ────────────────────────────────────────────────
     await page.goto('/signup');
-    await page.getByLabel(/username/i).fill(username);
-    await page.getByLabel(/email/i).fill(email);
-    await page.getByLabel(/password/i).fill(password);
+    await page.getByLabel(/usuario|username/i).fill(username);
+    await page.getByLabel(/correo|email/i).fill(email);
+    await page.getByLabel(/contraseña|password/i).fill(password);
     await page.getByRole('button', { name: /sign up|crear/i }).click();
     await expect(page).toHaveURL(/\/(dashboard|game|$)/, { timeout: 10_000 });
 

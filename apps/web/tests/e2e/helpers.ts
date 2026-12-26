@@ -48,9 +48,9 @@ export async function installBot(page: Page, speed: number): Promise<void> {
 export async function careerToMatchday(page: Page, prefix = 'arcade'): Promise<string> {
   const username = `${prefix}_${uniq()}`;
   await page.goto('/signup');
-  await page.getByLabel(/username/i).fill(username);
-  await page.getByLabel(/email/i).fill(`${username}@e2e.test`);
-  await page.getByLabel(/password/i).fill('TestPassword123!');
+  await page.getByLabel(/usuario|username/i).fill(username);
+  await page.getByLabel(/correo|email/i).fill(`${username}@e2e.test`);
+  await page.getByLabel(/contraseña|password/i).fill('TestPassword123!');
   await page.getByRole('button', { name: /sign up|crear/i }).click();
   await expect(page).toHaveURL(/\/(dashboard|game|$)/, { timeout: 15_000 });
   await page.goto('/game');

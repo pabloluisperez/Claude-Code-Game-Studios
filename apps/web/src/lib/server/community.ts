@@ -412,3 +412,25 @@ export async function activeCareerId(userId: string): Promise<{ id: string; club
     .limit(1);
   return pt ?? null;
 }
+
+/** Public careers by social mass (clubs.fan_base). */
+export async function rankingByFanBase(limit = 50): Promise<CareerRef[]> {
+  const rows = await careerQuery().where(eq(playthroughs.isPublic, true)).orderBy(desc(clubs.fanBase), desc(playthroughs.eloRating)).limit(limit);
+  return rows as CareerRef[];
+}
+
+/** Public careers by online fans (club_fans rows). */
+export async function rankingByOnlineFans(limit = 50): Promise<Array<CareerRef & { onlineFans: number }>> {
+  const n = sql<number>`COUNT(${clubFans.fanUserId})::int`;
+  const rows = await db
+    .select({ ...CAREER_COLS, onlineFans: n })
+    .from(playthroughs)
+    .innerJoin(clubs, eq(clubs.id, playthroughs.clubId))
+    .innerJoin(users, eq(users.id, playthroughs.userId))
+    .leftJoin(clubFans, eq(clubFans.playthroughId, playthroughs.id))
+    .where(eq(playthroughs.isPublic, true))
+    .groupBy(playthroughs.id, clubs.id, users.id)
+    .orderBy(desc(n), desc(playthroughs.eloRating))
+    .limit(limit);
+  return rows as Array<CareerRef & { onlineFans: number }>;
+}

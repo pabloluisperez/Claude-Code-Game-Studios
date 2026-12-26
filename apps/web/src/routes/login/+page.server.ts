@@ -14,7 +14,7 @@ export const actions: Actions = {
 
     const parsed = loginSchema.safeParse(raw);
     if (!parsed.success) {
-      return fail(400, { error: 'Invalid input' });
+      return fail(400, { error: 'Revisa el correo y la contraseña.' });
     }
 
     const res = await fetch('/api/auth/login', {
@@ -24,7 +24,7 @@ export const actions: Actions = {
     });
 
     if (!res.ok) {
-      return fail(401, { error: 'Invalid email or password' });
+      return fail(401, { error: 'Correo o contraseña incorrectos.' });
     }
 
     redirect(302, '/');
