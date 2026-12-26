@@ -45,7 +45,8 @@ export const authRoutes = new Hono<AuthEnv>()
     const { email, password } = c.req.valid('json');
 
     const user = await db.query.users.findFirst({ where: eq(users.email, email) });
-    if (!user) return c.json({ error: 'Invalid credentials' }, 401);
+    // Launch bots (ADR-037) have no usable password and can never log in.
+    if (!user || user.isBot) return c.json({ error: 'Invalid credentials' }, 401);
 
     const valid = await verifyPassword(user.passwordHash, password);
     if (!valid) return c.json({ error: 'Invalid credentials' }, 401);

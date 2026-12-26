@@ -74,3 +74,15 @@ Arcade engine (ADR-034), WorldState (`financial_balance`, `fan_attendance`),
   a rejoin resumes, both see the server's score, the replay plays both logs —
   `apps/web/tests/e2e/live.spec.ts`, `apps/api/tests/live/room.test.ts`,
   `packages/shared/tests/arcade/arcade_live_test.test.ts`.
+
+## Launch bots — ADR-037
+- **Purpose**: the community looks alive from day one (ranking, visits, challenges).
+- **Rules**: bots are flagged users with public careers; they advance weeks
+  (≤ 3 per real day of age), visit 1–3 clubs a day, and challenge clubs of
+  similar ELO (same daily limits as people), playing with the human-proxy bot
+  so their matches have real replays. Active only during their hours (Madrid).
+- **Tuning**: activity 0.25–0.9, skill 0.2–0.9, per-tick odds (advance 0.35,
+  visits 0.6, challenge 0.25), tick every ~15 min ±30 % — `apps/web/src/lib/server/bots.ts`.
+- **Acceptance**: `bots seed N` creates N public bot careers with history;
+  `bots tick` produces visits/challenges/advances; bots can't log in;
+  `bots purge --yes` removes them all — `apps/web/tests/bots.test.ts` + manual run.

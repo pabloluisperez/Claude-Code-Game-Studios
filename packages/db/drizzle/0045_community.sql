@@ -54,3 +54,5 @@ CREATE TABLE IF NOT EXISTS "live_matches" (
 CREATE INDEX IF NOT EXISTS "live_matches_by_host" ON "live_matches" ("host_user_id","created_at");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "live_matches_by_guest" ON "live_matches" ("guest_user_id","created_at");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "live_matches_by_invited" ON "live_matches" ("invited_user_id","state");
+--> statement-breakpoint
+ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "is_bot" boolean DEFAULT false NOT NULL;
