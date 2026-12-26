@@ -6,6 +6,7 @@
 import {
   CONTROL_RADIUS,
   DIFFICULTY,
+  HUMAN_PASS_ERROR_MULT,
   GOAL_WIDTH,
   KICK_NO_TOUCH_TICKS,
   PASS_ERROR_BEST,
@@ -213,6 +214,7 @@ export function passTo(state: ArcadeState, p: ArcadePlayer, tx: number, ty: numb
     lerp(PASS_ERROR_WORST, PASS_ERROR_BEST, p.attrs.passing) *
     pressureFactor(state, p) *
     cpuErrorMult(state, p) *
+    (state.config.humanSide === p.side ? HUMAN_PASS_ERROR_MULT : 1) *
     (1 + d / 60);
   const [ex, ey] = rotateSmall(dx, dy, clamp(noise(state) * sigma, -0.6, 0.6));
   if (lofted) {

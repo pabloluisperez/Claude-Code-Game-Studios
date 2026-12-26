@@ -30,13 +30,19 @@
         kicking: v(gk ? q + 4 : q - 20),
       };
     });
-    return { clubId: id, name, shortName, kitPrimary, kitSecondary, formation: '4-4-2', players };
+    // Bench: same profiles a little weaker, fresh legs.
+    const benchIdx = [0, 3, 6, 8, 10];
+    const bench = benchIdx.map((src, k) => ({
+      ...players[src]!, id: `${id}-s${k}`, name: names[11 + k] ?? `Suplente ${k + 1}`, number: 12 + k,
+      skill: players[src]!.skill - 6, calidad: players[src]!.calidad - 6, fitness: 100,
+    }));
+    return { clubId: id, name, shortName, kitPrimary, kitSecondary, formation: '4-4-2', players, bench };
   }
 
   const home = team('rdc', 'Real Deportivo Cantábrico', 'RDC', '#e11d48', '#ffffff',
-    ['Iker Salvatierra', 'Pablo Mendizábal', 'Hugo Ferrán', 'Álvaro Cuesta', 'Marc Roselló', 'Sergio Ibáñez', 'Dani Peñalver', 'Julen Aranguren', 'Rubén Cadenas', 'Mario Bolaños', 'Adrián Quiroga'], 74);
+    ['Iker Salvatierra', 'Pablo Mendizábal', 'Hugo Ferrán', 'Álvaro Cuesta', 'Marc Roselló', 'Sergio Ibáñez', 'Dani Peñalver', 'Julen Aranguren', 'Rubén Cadenas', 'Mario Bolaños', 'Adrián Quiroga', 'Unai Lekue', 'Borja Sáez', 'Kike Navas', 'Lucas Ortega', 'Asier Ibarra'], 74);
   const away = team('afl', 'Atlético Frontera', 'AFR', '#2563eb', '#facc15',
-    ['Leo Marchena', 'Nacho Olmedo', 'Iván Carrasco', 'Gonzalo Pardo', 'Samu Echeverría', 'Pepe Valcárcel', 'Toni Zamora', 'Óscar Linares', 'Fran Delgado', 'Raúl Bermejo', 'Cris Villalba'], 70);
+    ['Leo Marchena', 'Nacho Olmedo', 'Iván Carrasco', 'Gonzalo Pardo', 'Samu Echeverría', 'Pepe Valcárcel', 'Toni Zamora', 'Óscar Linares', 'Fran Delgado', 'Raúl Bermejo', 'Cris Villalba', 'Ander Goñi', 'Jon Mujika', 'Álex Prieto', 'Hugo Benítez', 'Rafa Soler'], 70);
 
   let difficulty = $state<ArcadeDifficulty>('normal');
   let halfMinutes = $state(2);

@@ -9,8 +9,8 @@
  */
 
 import { GOAL_CELEBRATION_TICKS, HALFTIME_TICKS } from './constants.js';
-import { createArcadeMatch, stepArcade } from './engine.js';
-import { INPUT_MASK_MAX, type ArcadeConfig, type ArcadeResult, type ArcadeState } from './types.js';
+import { applyArcadeCommand, createArcadeMatch, stepArcade } from './engine.js';
+import { INPUT_MASK_MAX, type ArcadeCommand, type ArcadeConfig, type ArcadeFormation, type ArcadeResult, type ArcadeSide, type ArcadeState } from './types.js';
 
 /** RLE-encode masks as "mask.count" pairs in base 36, comma separated. */
 export function encodeInputLog(masks: ArrayLike<number>): string {
@@ -68,12 +68,47 @@ export function resultOf(state: ArcadeState): ArcadeResult {
   };
 }
 
+const FORMATION_SET = new Set(['4-4-2', '4-3-3', '3-5-2', '5-3-2']);
+const MENTALITY_SET = new Set(['defensive', 'balanced', 'attacking']);
+
+/**
+ * Validate an untrusted command list from a client submission: only the
+ * human's side, ticks ascending within the match, bounded length, known
+ * shapes. Legality (bench ids, sub count) is re-checked by applyArcadeCommand
+ * during the replay. Throws on anything malformed.
+ */
+export function parseArcadeCommands(raw: unknown, humanSide: ArcadeSide, maxTicks: number): ArcadeCommand[] {
+  if (raw === undefined || raw === null || raw === '') return [];
+  const list: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  if (!Array.isArray(list) || list.length > 40) throw new Error('arcade: bad command list');
+  let last = 0;
+  return list.map((c: unknown) => {
+    const o = c as Record<string, unknown>;
+    const tick = o?.tick;
+    if (typeof tick !== 'number' || !Number.isInteger(tick) || tick < last || tick > maxTicks || o.side !== humanSide) throw new Error('arcade: bad command');
+    last = tick;
+    if (o.kind === 'sub' && typeof o.outId === 'string' && typeof o.inId === 'string' && o.outId.length < 80 && o.inId.length < 80) {
+      return { tick, side: humanSide, kind: 'sub', outId: o.outId, inId: o.inId };
+    }
+    if (o.kind === 'formation' && typeof o.formation === 'string' && FORMATION_SET.has(o.formation)) {
+      return { tick, side: humanSide, kind: 'formation', formation: o.formation as ArcadeFormation };
+    }
+    if (o.kind === 'mentality' && typeof o.mentality === 'string' && MENTALITY_SET.has(o.mentality)) {
+      return { tick, side: humanSide, kind: 'mentality', mentality: o.mentality as 'defensive' | 'balanced' | 'attacking' };
+    }
+    throw new Error('arcade: bad command');
+  });
+}
+
 /** Run a full match (CPU fills any missing input with 0). */
-export function runArcade(config: ArcadeConfig, inputs: ArrayLike<number> | null): ArcadeResult {
+export function runArcade(config: ArcadeConfig, inputs: ArrayLike<number> | null, commands: readonly ArcadeCommand[] = []): ArcadeResult {
   const state = createArcadeMatch(config);
   const cap = maxMatchTicks(config);
   let i = 0;
+  let c = 0;
   while (state.phase !== 'fulltime' && i < cap) {
+    // Manager commands apply right before the step of their tick (same as the client).
+    while (c < commands.length && commands[c]!.tick <= state.tick) applyArcadeCommand(state, commands[c++]!);
     stepArcade(state, inputs ? (inputs[i] ?? 0) : 0);
     i++;
   }

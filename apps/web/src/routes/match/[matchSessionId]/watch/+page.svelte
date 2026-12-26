@@ -58,7 +58,7 @@
 
   {#if data.kind === 'replay'}
     <div class="h-[calc(100dvh-9rem)] min-h-[360px] overflow-hidden rounded-lg">
-      <ArcadeMatch config={data.config} mode="replay" inputLog={data.inputLog} onExit={() => history.back()} />
+      <ArcadeMatch config={data.config} mode="replay" inputLog={data.inputLog} commands={data.commands} onExit={() => history.back()} />
     </div>
   {:else if preparing}
     <div class="card bg-base-200"><div class="card-body items-center">

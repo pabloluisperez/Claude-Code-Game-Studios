@@ -46,6 +46,12 @@ import {
   POST_RADIUS,
   RESTART_HUMAN_TIMEOUT,
   RESTART_WAIT_TICKS,
+  PASS_ASSIST_WIDE_COS,
+  CROSS_MIN_DEPTH,
+  CROSS_MIN_WIDTH,
+  THROUGH_LEAD_MIN,
+  THROUGH_LEAD_MAX,
+  MAX_SUBS,
   HUMAN_POKE_REACH,
   HUMAN_POKE_BASE,
   HUMAN_POKE_MISS_TICKS,
@@ -79,7 +85,7 @@ import { bestPass, buildTeamCtx, cpuIntent, cpuShoot, cpuTakeRestart, reactTicks
 import { deriveArcadeAttrs } from './attributes.js';
 import { FORMATIONS } from './formations.js';
 import { clamp, hashSeed, len, lerp, norm } from './math.js';
-import { INPUT, type ArcadeConfig, type ArcadePlayer, type ArcadeRestart, type ArcadeSide, type ArcadeState, type ArcadeStats, type RestartKind } from './types.js';
+import { INPUT, type ArcadeCommand, type ArcadeConfig, type ArcadePlayer, type ArcadeRestart, type ArcadeSide, type ArcadeState, type ArcadeStats, type RestartKind } from './types.js';
 
 const emptyStats = (): ArcadeStats => ({
   shots: 0,
@@ -169,6 +175,11 @@ export function createArcadeMatch(config: ArcadeConfig): ArcadeState {
     stats: { home: emptyStats(), away: emptyStats() },
     attackingSide: 'home',
     pendingPass: null,
+    tactics: {
+      home: { formation: config.home.formation, mentality: 'balanced' },
+      away: { formation: config.away.formation, mentality: 'balanced' },
+    },
+    subs: { home: [], away: [] },
   };
   setupKickoff(state, 'home', true);
   emit(state, { type: 'kickoff', side: 'home', playerId: null });
@@ -180,8 +191,8 @@ export function createArcadeMatch(config: ArcadeConfig): ArcadeState {
 function setupKickoff(state: ArcadeState, side: ArcadeSide, instant = false): void {
   const targets: number[] = [];
   for (const p of state.players) {
-    const team = p.side === 'home' ? state.config.home : state.config.away;
-    const slot = FORMATIONS[team.formation][p.index] ?? FORMATIONS[team.formation][1]!;
+    const f = state.tactics[p.side].formation;
+    const slot = FORMATIONS[f][p.index] ?? FORMATIONS[f][1]!;
     const depth = Math.min(slot.def[0] * 1.05, 0.46);
     const [x, y] = toWorld(state, p.side, depth, slot.def[1]);
     targets.push(x, y);
@@ -459,22 +470,62 @@ function pickControlled(state: ArcadeState, side: ArcadeSide, exclude: string | 
   return closestTo(state, b.x + b.vx * 0.25, b.y + b.vy * 0.25, (p) => p.side === side && p.index !== 0 && canAct(p) && p.id !== exclude);
 }
 
-function humanPass(state: ArcadeState, p: ArcadePlayer, mask: number, hold: number): void {
+/**
+ * Human pass. Tap = pass to feet (lofted automatically when the lane is
+ * blocked and it is long). Hold = through ball into the receiver's run, or a
+ * cross into the box from a wide attacking position. Goal kicks: tap = short
+ * to a defender, hold = long ball. Assist picks the teammate nearest the stick
+ * direction (narrow cone first, then a wide one) and control follows the pass.
+ */
+function humanPass(state: ArcadeState, p: ArcadePlayer, mask: number, hold: number, restart: RestartKind | null = null): void {
   let [cx, cy] = inputDir(mask);
   if (cx === 0 && cy === 0) {
     cx = p.fx;
     cy = p.fy;
   }
-  const lofted = hold > PASS_TAP_TICKS;
+  const tap = hold <= PASS_TAP_TICKS || restart === 'throw_in';
   const power = clamp(hold / PASS_HOLD_TICKS_MAX, 0, 1);
-  const opt = bestPass(state, p, cx, cy, PASS_ASSIST_COS);
-  if (opt) {
-    passTo(state, p, opt.x, opt.y, lofted, lofted ? lerp(0.85, 1.15, power) : 1, opt.target.id);
-    state.controlledId = opt.target.id; // Sensible-style: control follows the pass
+  const opt = bestPass(state, p, cx, cy, PASS_ASSIST_COS) ?? bestPass(state, p, cx, cy, PASS_ASSIST_WIDE_COS);
+  let receiver: string | null = opt?.target.id ?? null;
+  if (tap) {
+    if (opt) passTo(state, p, opt.x, opt.y, opt.lofted && restart !== 'throw_in', 1, receiver);
+    else passTo(state, p, p.x + cx * 14, p.y + cy * 14, false);
+  } else if (restart === 'goal_kick') {
+    if (opt) passTo(state, p, opt.x, opt.y, true, lerp(0.9, 1.15, power), receiver);
+    else passTo(state, p, p.x + cx * (30 + 20 * power), p.y + cy * (30 + 20 * power), true);
   } else {
-    const d = lofted ? 18 + 26 * power : 14;
-    passTo(state, p, p.x + cx * d, p.y + cy * d, lofted);
+    const dir = dirOf(state, p.side);
+    const gx = attackGoalX(state, p.side);
+    const wide = depthOf(state, p.side, p.x) > CROSS_MIN_DEPTH && Math.abs(p.y - GOAL_Y) > CROSS_MIN_WIDTH;
+    if (wide) {
+      // Cross: the most open teammate in the box, else the far side of the penalty spot.
+      let best: ArcadePlayer | null = null;
+      let bestOpen = -1;
+      for (const t of state.players) {
+        if (t.side !== p.side || t === p || t.sentOff || t.index === 0) continue;
+        if (Math.abs(t.x - gx) > BOX_DEPTH || Math.abs(t.y - GOAL_Y) > 12) continue;
+        let open = 9;
+        for (const o of state.players) if (o.side !== p.side && !o.sentOff) open = Math.min(open, len(o.x - t.x, o.y - t.y));
+        if (open > bestOpen) { bestOpen = open; best = t; }
+      }
+      const far = p.y < GOAL_Y ? 1 : -1;
+      const tx = best ? best.x + best.vx * 0.6 : gx - dir * 9;
+      const ty = best ? best.y + best.vy * 0.6 : GOAL_Y + far * 3;
+      receiver = best?.id ?? null;
+      passTo(state, p, tx, ty, true, lerp(0.95, 1.08, power), receiver);
+    } else if (opt) {
+      // Through ball: into space ahead of the receiver's run, along the ground.
+      const t = opt.target;
+      const sp = len(t.vx, t.vy);
+      const [rx, ry] = norm(dir * 0.7 + (sp > 1 ? (t.vx / sp) * 0.3 : 0), sp > 1 ? (t.vy / sp) * 0.3 : 0);
+      const lead = lerp(THROUGH_LEAD_MIN, THROUGH_LEAD_MAX, power);
+      passTo(state, p, clamp(t.x + rx * lead, 1, PITCH_LENGTH - 1), clamp(t.y + ry * lead, 1, PITCH_WIDTH - 1), false, 1.05, receiver);
+    } else {
+      const d = 20 + 15 * power;
+      passTo(state, p, p.x + cx * d, p.y + cy * d, false);
+    }
   }
+  if (receiver) state.controlledId = receiver; // Sensible-style: control follows the pass
   state.ball.humanKick = true;
 }
 
@@ -580,10 +631,7 @@ function processHuman(state: ArcadeState, mask: number, it: Intent): ArcadePlaye
     const passGo = released(INPUT.PASS) || state.passHold >= PASS_HOLD_TICKS_MAX;
     const shootGo = r.kind !== 'throw_in' && (released(INPUT.SHOOT) || state.shootHold >= SHOT_CHARGE_TICKS);
     if (passGo && state.passHold > 0) {
-      // Throw-ins are short; goal kicks always go long (a tapped short one is a gift).
-      const hold = r.kind === 'throw_in' ? Math.min(state.passHold, PASS_TAP_TICKS + 6)
-        : r.kind === 'goal_kick' ? Math.max(state.passHold, PASS_TAP_TICKS + 12) : state.passHold;
-      humanPass(state, p, mask, hold);
+      humanPass(state, p, mask, state.passHold, r.kind);
       endRestart(state);
     } else if (shootGo && state.shootHold > 0) {
       humanShoot(state, p, mask, lerp(SHOT_TAP_POWER, 1, clamp(state.shootHold / SHOT_CHARGE_TICKS, 0, 1)));
@@ -1148,4 +1196,67 @@ export function stepArcade(state: ArcadeState, humanMask = 0): void {
     const possSide = owner?.side ?? state.attackingSide;
     if (possSide) state.stats[possSide].possessionTicks++;
   }
+}
+
+// ── Manager commands (subs / tactics) ────────────────────────────────────────
+
+/**
+ * Apply a manager command (pause-menu substitution or tactic change). Returns
+ * false (and changes nothing) if it is not legal right now — the server replay
+ * uses the same check, so a tampered log cannot field ineligible players.
+ */
+export function applyArcadeCommand(state: ArcadeState, cmd: ArcadeCommand): boolean {
+  if (state.phase === 'fulltime') return false;
+  if (cmd.kind === 'formation') {
+    if (!(cmd.formation in FORMATIONS)) return false;
+    state.tactics[cmd.side].formation = cmd.formation;
+    return true;
+  }
+  if (cmd.kind === 'mentality') {
+    if (cmd.mentality !== 'defensive' && cmd.mentality !== 'balanced' && cmd.mentality !== 'attacking') return false;
+    state.tactics[cmd.side].mentality = cmd.mentality;
+    return true;
+  }
+  const used = state.subs[cmd.side];
+  if (used.length >= MAX_SUBS || used.includes(cmd.inId)) return false;
+  const team = cmd.side === 'home' ? state.config.home : state.config.away;
+  const incoming = team.bench?.find((b) => b.id === cmd.inId);
+  const i = state.players.findIndex((p) => p.id === cmd.outId && p.side === cmd.side);
+  if (!incoming || i < 0) return false;
+  const out = state.players[i]!;
+  if (out.sentOff) return false;
+  const bonus = state.config.humanSide && state.config.humanSide !== cmd.side ? DIFFICULTY[state.config.difficulty].attrBonus : 0;
+  // The substitute comes on from the halfway touchline and runs to position.
+  const sy = out.y < PITCH_WIDTH / 2 ? 0 : PITCH_WIDTH;
+  const p: ArcadePlayer = {
+    ...out,
+    id: incoming.id,
+    name: incoming.name,
+    number: incoming.number,
+    role: out.index === 0 ? 'GK' : incoming.role === 'GK' ? 'DEF' : incoming.role,
+    attrs: deriveArcadeAttrs(incoming, bonus),
+    x: PITCH_LENGTH / 2,
+    y: sy,
+    vx: 0,
+    vy: 0,
+    energy: 1,
+    action: 'run',
+    actionTicks: 0,
+    yellow: 0,
+    noTouchTicks: 0,
+    thinkTicks: 0,
+  };
+  state.players[i] = p;
+  used.push(incoming.id);
+  const b = state.ball;
+  if (b.owner === out.id) b.owner = null;
+  if (state.restart?.takerId === out.id) {
+    // Hand the restart to the substitute (he walks in).
+    state.restart = { ...state.restart, takerId: p.id, setup: true, setupTicks: 0 };
+    b.owner = null;
+  }
+  if (state.controlledId === out.id) state.controlledId = null;
+  if (state.pendingPass?.receiver === out.id) state.pendingPass.receiver = null;
+  emit(state, { type: 'substitution', side: cmd.side, playerId: p.id, assistId: out.id });
+  return true;
 }

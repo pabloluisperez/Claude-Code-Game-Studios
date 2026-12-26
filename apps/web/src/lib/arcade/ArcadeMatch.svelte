@@ -8,12 +8,12 @@
   Props are read once at mount (remount with {#key} to change config).
 -->
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import {
-    createArcadeMatch, stepArcade, matchMinute, encodeInputLog, decodeInputLog, maxMatchTicks,
+    createArcadeMatch, stepArcade, matchMinute, encodeInputLog, decodeInputLog, maxMatchTicks, applyArcadeCommand, MAX_SUBS,
     createHighlightState, HIGHLIGHT_MAX_TICKS, SHOT_CHARGE_TICKS, PASS_HOLD_TICKS_MAX,
     type ArcadeConfig, type ArcadeEvent, type ArcadeState, type ArcadeAttrs, type ArcadePlayer,
-    type HighlightContext,
+    type HighlightContext, type ArcadeCommand, type ArcadeFormation, type ArcadeMentality,
   } from '@smt/shared/sim/arcade/index';
   import { createInput, type ArcadeInput } from './input';
   import { createSound } from './sound';
@@ -27,10 +27,12 @@
     highlight?: { scoringSide: 'home' | 'away'; scorerId: string | null; variant: number; context?: HighlightContext };
     /** play mode: called once when "¡A jugar!" is pressed, right before the first step. */
     onStart?: () => void;
-    onFinish?: (r: { inputLog: string; homeScore: number; awayScore: number }) => void;
+    /** replay mode: manager commands (subs/tactics) logged during play. */
+    commands?: ArcadeCommand[];
+    onFinish?: (r: { inputLog: string; homeScore: number; awayScore: number; commands: ArcadeCommand[] }) => void;
     onExit?: () => void;
   };
-  let { config, mode, inputLog, highlight, onStart, onFinish, onExit }: Props = $props();
+  let { config, mode, inputLog, commands: replayCommands, highlight, onStart, onFinish, onExit }: Props = $props();
 
   const STEP_MS = 1000 / 60;
   const MAX_CATCHUP = 5;
@@ -58,6 +60,47 @@
     home: 0, away: 0, minute: 1, half: 1, charge: 0, chargeKind: 'shoot' as 'shoot' | 'pass', energy: 1, hint: '',
   });
   let ctl = $state.raw<{ id: string; name: string; number: number; role: string; attrs: { label: string; v: number }[] } | null>(null);
+  // Manager commands (pause menu): applied at the current tick and logged for the server replay.
+  const mySide = untrack(() => config.humanSide ?? 'home');
+  const issued: ArcadeCommand[] = [];
+  let cmdIdx = 0;
+  let pauseTab = $state<'menu' | 'subs' | 'tactics'>('menu');
+  let subOut = $state<string | null>(null);
+  let squad = $state.raw<{
+    onPitch: { id: string; name: string; number: number; role: string; energy: number; sentOff: boolean; yellow: boolean }[];
+    bench: { id: string; name: string; number: number; role: string }[];
+    used: number; formation: ArcadeFormation; mentality: ArcadeMentality;
+  } | null>(null);
+  const FORMATION_OPTS: ArcadeFormation[] = ['4-4-2', '4-3-3', '3-5-2', '5-3-2'];
+  const MENTALITY_OPTS: { v: ArcadeMentality; label: string }[] = [
+    { v: 'defensive', label: 'Defensiva' }, { v: 'balanced', label: 'Equilibrada' }, { v: 'attacking', label: 'Ofensiva' },
+  ];
+
+  function refreshSquad(): void {
+    const used = st.subs[mySide];
+    const team = config[mySide];
+    squad = {
+      onPitch: st.players.filter((p) => p.side === mySide).map((p) => ({
+        id: p.id, name: p.name, number: p.number, role: ROLE_ES[p.role], energy: p.energy, sentOff: p.sentOff, yellow: p.yellow > 0,
+      })),
+      bench: (team.bench ?? []).filter((b) => !used.includes(b.id)).map((b) => ({ id: b.id, name: b.name, number: b.number, role: ROLE_ES[b.role] })),
+      used: used.length,
+      formation: st.tactics[mySide].formation,
+      mentality: st.tactics[mySide].mentality,
+    };
+  }
+
+  function issue(cmd: { kind: 'sub'; outId: string; inId: string } | { kind: 'formation'; formation: ArcadeFormation } | { kind: 'mentality'; mentality: ArcadeMentality }): void {
+    const c = { ...cmd, tick: st.tick, side: mySide } as ArcadeCommand;
+    if (applyArcadeCommand(st, c)) {
+      issued.push(c);
+      if (c.kind === 'sub') { say('info', 'Cambio', '', 1500); updateHud(); }
+    }
+    subOut = null;
+    refreshSquad();
+  }
+
+  function openTab(t: 'subs' | 'tactics'): void { refreshSquad(); subOut = null; pauseTab = t; }
   let thumb = $state({ x: 0, y: 0 });
 
   let st: ArcadeState;
@@ -117,6 +160,9 @@
   }
 
   function doStep(): void {
+    if (mode === 'replay' && replayCommands) {
+      while (cmdIdx < replayCommands.length && replayCommands[cmdIdx]!.tick <= st.tick) applyArcadeCommand(st, replayCommands[cmdIdx++]!);
+    }
     let mask = 0;
     if (mode === 'replay') mask = replayMasks?.[replayIdx++] ?? 0;
     else if (mode === 'play') {
@@ -201,6 +247,7 @@
       inputLog: mode === 'play' ? encodeInputLog(masks) : (inputLog ?? ''),
       homeScore: st.score.home,
       awayScore: st.score.away,
+      commands: mode === 'play' ? issued : (replayCommands ?? []),
     });
   }
 
@@ -288,6 +335,8 @@
   function togglePause(): void {
     if (!started || ended || replaying) return;
     paused = !paused;
+    pauseTab = 'menu';
+    if (paused) refreshSquad();
     acc = 0;
   }
 
@@ -342,7 +391,7 @@
     const kick = () => sound.start();
     window.addEventListener('keydown', onKey);
     window.addEventListener('pointerdown', kick, { once: true });
-    const onVis = () => { if (document.hidden && started && !ended && !replaying) paused = true; };
+    const onVis = () => { if (document.hidden && started && !ended && !replaying && !paused) { paused = true; pauseTab = 'menu'; refreshSquad(); } };
     document.addEventListener('visibilitychange', onVis);
 
     void (async () => {
@@ -494,11 +543,11 @@
           {#if touchDevice}
             <div class="mb-3 rounded-lg bg-white/10 p-3 text-left text-sm">
               <b>Joystick</b> a la izquierda · <b>Pasar / Tirar / Sprint</b> a la derecha<br />
-              Mantén <b>Tirar</b> para más potencia. Sin balón: <b>Tirar</b> pegado al rival = entrada, lejos = segada · <b>Pasar</b> = cambiar de jugador.
+              <b>Pasar</b>: toque = al pie, mantén = al hueco (centro desde la banda). Mantén <b>Tirar</b> para más potencia. Sin balón: <b>Tirar</b> pegado al rival = entrada, lejos = segada · <b>Pasar</b> = cambiar de jugador.
             </div>
           {:else}
             <div class="mb-4 grid grid-cols-1 gap-2 text-left text-sm sm:grid-cols-2">
-              <div class="rounded-lg bg-white/10 p-3"><b>Teclado</b><br />Mover: flechas / WASD<br />Pasar: X / J / Espacio<br />Tirar: Z / K (mantén para potencia)<br />Sprint: Shift / L<br />Pausa: Esc / P</div>
+              <div class="rounded-lg bg-white/10 p-3"><b>Teclado</b><br />Mover: flechas / WASD<br />Pasar: X / J / Espacio (toque = al pie, mantén = al hueco/centro)<br />Tirar: Z / K (mantén para potencia)<br />Sprint: Shift / L<br />Pausa: Esc / P</div>
               <div class="rounded-lg bg-white/10 p-3"><b>Mando</b><br />Mover: stick / cruceta<br />Pasar: A<br />Tirar: B / X<br />Sprint: RT / RB</div>
             </div>
             <p class="mb-4 text-xs text-white/60">Sin balón: Tirar pegado al rival = entrada, lejos = segada · Pasar = cambiar de jugador. Tras el tiro puedes curvar el balón con las flechas.</p>
@@ -509,11 +558,78 @@
     {/if}
 
     {#if paused}
-      <div class="absolute inset-0 flex items-center justify-center bg-black/70">
-        <div class="flex flex-col items-center gap-3">
-          <h2 class="text-3xl font-extrabold">Pausa</h2>
-          <button type="button" class="btn btn-primary" onclick={(e) => press(e, togglePause)}>Continuar</button>
-          {#if onExit}<button type="button" class="btn btn-ghost btn-sm" onclick={() => onExit?.()}>Salir</button>{/if}
+      <div class="absolute inset-0 flex items-center justify-center overflow-y-auto bg-black/80 p-3">
+        <div class="w-full max-w-md">
+          {#if pauseTab === 'menu'}
+            <div class="flex flex-col items-center gap-3">
+              <h2 class="text-3xl font-extrabold">Pausa</h2>
+              <button type="button" class="btn btn-primary w-48" onclick={(e) => press(e, togglePause)}>Continuar</button>
+              {#if mode === 'play'}
+                <button type="button" class="btn btn-neutral w-48" onclick={() => openTab('subs')}>Cambios ({squad?.used ?? 0}/{MAX_SUBS})</button>
+                <button type="button" class="btn btn-neutral w-48" onclick={() => openTab('tactics')}>Táctica</button>
+              {/if}
+              {#if onExit}<button type="button" class="btn btn-ghost btn-sm" onclick={() => onExit?.()}>Salir</button>{/if}
+            </div>
+          {:else if pauseTab === 'subs' && squad}
+            <div class="rounded-xl bg-base-300/90 p-3 text-sm">
+              <div class="mb-2 flex items-center justify-between">
+                <h2 class="text-lg font-bold">Cambios <span class="text-white/60">{squad.used}/{MAX_SUBS}</span></h2>
+                <button type="button" class="btn btn-ghost btn-xs" onclick={() => (pauseTab = 'menu')}>← Volver</button>
+              </div>
+              <p class="mb-2 text-xs text-white/60">{subOut ? 'Elige quién entra.' : 'Elige quién sale.'}</p>
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <ul class="flex flex-col gap-1" aria-label="En el campo">
+                  {#each squad.onPitch as p (p.id)}
+                    <li>
+                      <button type="button" disabled={p.sentOff || squad.used >= MAX_SUBS || squad.bench.length === 0}
+                        class="flex w-full items-center gap-2 rounded px-2 py-1 text-left {subOut === p.id ? 'bg-yellow-400 text-black' : 'bg-white/10 hover:bg-white/20'} disabled:opacity-40"
+                        aria-pressed={subOut === p.id} onclick={() => (subOut = subOut === p.id ? null : p.id)}>
+                        <span class="w-5 font-mono text-xs">{p.number}</span>
+                        <span class="flex-1 truncate">{p.name}{p.yellow ? ' 🟨' : ''}{p.sentOff ? ' 🟥' : ''}</span>
+                        <span class="h-1.5 w-10 rounded bg-white/20" title="Energía"><span class="block h-full rounded {p.energy < 0.35 ? 'bg-red-500' : 'bg-lime-400'}" style="width:{pct(p.energy)}"></span></span>
+                      </button>
+                    </li>
+                  {/each}
+                </ul>
+                <ul class="flex flex-col gap-1" aria-label="Banquillo">
+                  {#each squad.bench as b (b.id)}
+                    <li>
+                      <button type="button" disabled={!subOut} class="flex w-full items-center gap-2 rounded bg-white/10 px-2 py-1 text-left hover:bg-white/20 disabled:opacity-40"
+                        onclick={() => subOut && issue({ kind: 'sub', outId: subOut, inId: b.id })}>
+                        <span class="w-5 font-mono text-xs">{b.number}</span>
+                        <span class="flex-1 truncate">{b.name}</span>
+                        <span class="text-[10px] uppercase text-white/50">{b.role.slice(0, 3)}</span>
+                      </button>
+                    </li>
+                  {:else}
+                    <li class="text-xs text-white/50">No quedan suplentes.</li>
+                  {/each}
+                </ul>
+              </div>
+            </div>
+          {:else if pauseTab === 'tactics' && squad}
+            <div class="rounded-xl bg-base-300/90 p-3 text-sm">
+              <div class="mb-2 flex items-center justify-between">
+                <h2 class="text-lg font-bold">Táctica</h2>
+                <button type="button" class="btn btn-ghost btn-xs" onclick={() => (pauseTab = 'menu')}>← Volver</button>
+              </div>
+              <div class="mb-1 text-xs text-white/60">Formación</div>
+              <div class="mb-3 grid grid-cols-4 gap-1">
+                {#each FORMATION_OPTS as f (f)}
+                  <button type="button" class="btn btn-sm {squad.formation === f ? 'btn-warning' : 'btn-neutral'}" aria-pressed={squad.formation === f}
+                    onclick={() => issue({ kind: 'formation', formation: f })}>{f}</button>
+                {/each}
+              </div>
+              <div class="mb-1 text-xs text-white/60">Mentalidad</div>
+              <div class="grid grid-cols-3 gap-1">
+                {#each MENTALITY_OPTS as m (m.v)}
+                  <button type="button" class="btn btn-sm {squad.mentality === m.v ? 'btn-warning' : 'btn-neutral'}" aria-pressed={squad.mentality === m.v}
+                    onclick={() => issue({ kind: 'mentality', mentality: m.v })}>{m.label}</button>
+                {/each}
+              </div>
+              <p class="mt-2 text-xs text-white/50">Ofensiva adelanta la línea y suma gente al ataque; defensiva junta al equipo atrás.</p>
+            </div>
+          {/if}
         </div>
       </div>
     {/if}

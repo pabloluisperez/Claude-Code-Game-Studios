@@ -66,6 +66,7 @@ export const actions: Actions = {
       playthroughId: pt.id,
       clubId: pt.clubId,
       inputLog: String(form.get('inputLog') ?? ''),
+      commands: form.get('commands') ? String(form.get('commands')) : null,
     });
     if (!res.ok) return fail(400, { error: res.error });
     return { homeScore: res.homeScore, awayScore: res.awayScore, fixtureId: res.fixtureId };

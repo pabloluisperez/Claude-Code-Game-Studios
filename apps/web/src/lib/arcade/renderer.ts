@@ -46,6 +46,7 @@ const num = (css: string): number => new Color(css).toNumber();
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 interface PlayerSprite {
+  id: string;
   sprite: Sprite;
   shadow: Graphics;
   frames: Record<FrameKey, Texture>;
@@ -147,22 +148,27 @@ export class ArcadeRenderer {
     this.drawMiniBg();
   }
 
+  private framesFor(state: ArcadeState, p: ArcadePlayer): { frames: Record<FrameKey, Texture>; destroy: () => void; shirt: number } {
+    const team = state.config[p.side];
+    const gk = p.index === 0;
+    const shirt = gk ? (p.side === 'home' ? 0x22a34a : 0xf08a1c) : num(team.kitPrimary);
+    const trim = gk ? 0x111827 : num(team.kitSecondary);
+    const look = lookFor(p.id);
+    const built = buildPlayerFrames({
+      hair: look.hair, skin: look.skin, shirt, trim, shorts: gk ? 0x1f2937 : trim, socks: shirt, boots: 0x111111, gloves: 0xfde047,
+    });
+    return { ...built, shirt };
+  }
+
   private buildSprites(state: ArcadeState): void {
     for (const p of state.players) {
-      const team = state.config[p.side];
-      const gk = p.role === 'GK';
-      const shirt = gk ? (p.side === 'home' ? 0x22a34a : 0xf08a1c) : num(team.kitPrimary);
-      const trim = gk ? 0x111827 : num(team.kitSecondary);
-      const look = lookFor(p.id);
-      const { frames, destroy } = buildPlayerFrames({
-        hair: look.hair, skin: look.skin, shirt, trim, shorts: gk ? 0x1f2937 : trim, socks: shirt, boots: 0x111111, gloves: 0xfde047,
-      });
+      const { frames, destroy, shirt } = this.framesFor(state, p);
       const sprite = new Sprite(frames.down0);
       sprite.anchor.set(0.5, 0.94);
       sprite.scale.set(PX);
       const shadow = new Graphics().ellipse(0.12, 0.05, 0.55, 0.26).fill({ color: 0x000000, alpha: 0.3 });
       this.layer.addChild(shadow, sprite);
-      this.sprites.push({ sprite, shadow, frames, destroy, phase: (p.index * 0.37) % 1 });
+      this.sprites.push({ id: p.id, sprite, shadow, frames, destroy, phase: (p.index * 0.37) % 1 });
       const dot = new Graphics().circle(0, 0, 1.6).fill(shirt).stroke({ width: 0.6, color: 0x000000, alpha: 0.7 });
       this.miniDots.push(dot);
       this.mini.addChild(dot);
@@ -237,6 +243,15 @@ export class ArcadeRenderer {
     for (let i = 0; i < n; i++) {
       const p = state.players[i]!;
       const s = this.sprites[i]!;
+      if (s.id !== p.id) {
+        // Substitution: new face on the same slot.
+        const f = this.framesFor(state, p);
+        s.sprite.texture = f.frames.down0;
+        s.destroy();
+        s.frames = f.frames;
+        s.destroy = f.destroy;
+        s.id = p.id;
+      }
       s.sprite.visible = s.shadow.visible = !p.sentOff;
       if (p.sentOff) continue;
       const wx = ip(p.x, i * 2);

@@ -68,7 +68,26 @@ export interface ArcadeTeamInput {
   readonly formation: ArcadeFormation;
   /** Exactly 11 starters, index 0 must be the goalkeeper. */
   readonly players: readonly ArcadePlayerInput[];
+  /** Substitutes available during the match (optional). */
+  readonly bench?: readonly ArcadePlayerInput[];
 }
+
+export type ArcadeMentality = 'defensive' | 'balanced' | 'attacking';
+
+/** Live team tactics (start from the config formation, changeable mid-match). */
+export interface ArcadeTactics {
+  formation: ArcadeFormation;
+  mentality: ArcadeMentality;
+}
+
+/**
+ * Manager commands issued during play (pause menu). Logged with the tick they
+ * apply at so the server replay reproduces them exactly.
+ */
+export type ArcadeCommand =
+  | { readonly tick: number; readonly side: ArcadeSide; readonly kind: 'sub'; readonly outId: string; readonly inId: string }
+  | { readonly tick: number; readonly side: ArcadeSide; readonly kind: 'formation'; readonly formation: ArcadeFormation }
+  | { readonly tick: number; readonly side: ArcadeSide; readonly kind: 'mentality'; readonly mentality: ArcadeMentality };
 
 export interface ArcadeConfig {
   readonly seed: string;
@@ -199,6 +218,7 @@ export type ArcadeEventType =
   | 'throw_in'
   | 'goal_kick'
   | 'penalty'
+  | 'substitution'
   | 'halftime'
   | 'fulltime';
 
@@ -254,6 +274,9 @@ export interface ArcadeState {
   attackingSide: ArcadeSide | null;
   /** Tick of the last pass kick per side (pass completion bookkeeping). */
   pendingPass: { side: ArcadeSide; kicker: string; receiver: string | null } | null;
+  tactics: { home: ArcadeTactics; away: ArcadeTactics };
+  /** Bench ids already used + substitutions made, per side. */
+  subs: { home: string[]; away: string[] };
 }
 
 export interface ArcadeResult {

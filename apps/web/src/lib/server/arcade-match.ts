@@ -128,6 +128,36 @@ export async function loadArcadeTeam(clubId: string): Promise<ArcadeTeamInput | 
     const gkIdx = starters.findIndex((p) => p.position === 'GK');
     if (gkIdx > 0) starters.unshift(...starters.splice(gkIdx, 1));
   }
+  const toInput = (p: (typeof rows)[number], number: number, role: arcade.ArcadeRole): arcade.ArcadePlayerInput => ({
+    id: p.id,
+    name: shortName(p.firstName, p.lastName),
+    number,
+    role,
+    skill: p.skill,
+    fitness: p.fitness,
+    morale: p.morale,
+    form: p.form,
+    velocidad: p.velocidad,
+    resistencia: p.resistencia,
+    agresividad: p.agresividad,
+    calidad: p.calidad,
+    speed: p.speed,
+    finishing: p.finishing,
+    passing: p.passing,
+    dribbling: p.dribbling,
+    tackling: p.tackling,
+    strength: p.strength,
+    vision: p.vision,
+    reflexes: p.reflexes,
+    handling: p.handling,
+    kicking: p.kicking,
+  });
+  const xi = starters.slice(0, 11);
+  const onPitch = new Set(xi.map((p) => p.id));
+  // Bench: best available non-starters, a keeper first if there is one.
+  const rest = rows.filter((p) => !onPitch.has(p.id)).sort((a, b) => b.skill - a.skill);
+  const gkSub = rest.findIndex((p) => p.position === 'GK');
+  if (gkSub > 0) rest.unshift(...rest.splice(gkSub, 1));
   return {
     clubId,
     name: club.name,
@@ -135,32 +165,13 @@ export async function loadArcadeTeam(clubId: string): Promise<ArcadeTeamInput | 
     kitPrimary: club.primary,
     kitSecondary: club.secondary,
     formation,
-    players: starters.slice(0, 11).map((p, i) => ({
-      id: p.id,
-      name: shortName(p.firstName, p.lastName),
-      number: i + 1,
-      role: (i === 0 ? 'GK' : (p.position as arcade.ArcadeRole)) ?? 'MID',
-      skill: p.skill,
-      fitness: p.fitness,
-      morale: p.morale,
-      form: p.form,
-      velocidad: p.velocidad,
-      resistencia: p.resistencia,
-      agresividad: p.agresividad,
-      calidad: p.calidad,
-      speed: p.speed,
-      finishing: p.finishing,
-      passing: p.passing,
-      dribbling: p.dribbling,
-      tackling: p.tackling,
-      strength: p.strength,
-      vision: p.vision,
-      reflexes: p.reflexes,
-      handling: p.handling,
-      kicking: p.kicking,
-    })),
+    players: xi.map((p, i) => toInput(p, i + 1, i === 0 ? 'GK' : ((p.position as arcade.ArcadeRole) ?? 'MID'))),
+    bench: rest.slice(0, BENCH_SIZE).map((p, i) => toInput(p, 12 + i, (p.position as arcade.ArcadeRole) ?? 'MID')),
   };
 }
+
+/** Substitutes offered in an arcade match. */
+const BENCH_SIZE = 7;
 
 export const SYNTHETIC_PREFIX = 'syn:';
 const SYN_FIRST = ['Juan', 'Luis', 'Carlos', 'Iker', 'Mikel', 'Javi', 'Pablo', 'Unai', 'Sergio', 'Dani', 'Rubén', 'Álvaro', 'Íñigo', 'Asier'];
@@ -174,6 +185,7 @@ export function syntheticTeam(clubId: string, name: string, primary: string, sec
     return h / 4294967296;
   };
   const roles: arcade.ArcadeRole[] = ['GK', 'DEF', 'DEF', 'DEF', 'DEF', 'MID', 'MID', 'MID', 'MID', 'FWD', 'FWD'];
+  const benchRoles: arcade.ArcadeRole[] = ['GK', 'DEF', 'MID', 'MID', 'FWD'];
   const q = Math.max(15, Math.min(90, strength));
   const v = () => Math.round(Math.max(5, Math.min(95, q + (next() - 0.5) * 16)));
   return {
@@ -183,7 +195,11 @@ export function syntheticTeam(clubId: string, name: string, primary: string, sec
     kitPrimary: primary,
     kitSecondary: secondary,
     formation: '4-4-2',
-    players: roles.map((role, i) => ({
+    players: roles.map((role, i) => synth(i, role)),
+    bench: benchRoles.map((role, i) => synth(11 + i, role)),
+  };
+  function synth(i: number, role: arcade.ArcadeRole): arcade.ArcadePlayerInput {
+    return {
       id: `${SYNTHETIC_PREFIX}${clubId}:${i}`,
       name: shortName(SYN_FIRST[Math.floor(next() * SYN_FIRST.length)]!, SYN_LAST[Math.floor(next() * SYN_LAST.length)]!),
       number: i + 1,
@@ -196,8 +212,8 @@ export function syntheticTeam(clubId: string, name: string, primary: string, sec
       resistencia: v(),
       agresividad: v(),
       calidad: v(),
-    })),
-  };
+    };
+  }
 }
 
 /** Swap the away kit to its secondary colour when both teams look alike. */
@@ -331,18 +347,22 @@ export async function submitArcadeResult(args: {
   playthroughId: string;
   clubId: string;
   inputLog: string;
+  /** JSON list of manager commands (subs/tactics) issued during play. */
+  commands?: string | null;
 }): Promise<{ ok: true; homeScore: number; awayScore: number; fixtureId: string } | { ok: false; error: string }> {
   const row = await loadOwnedArcadeRow(args.sessionId, args.playthroughId);
   if (!row) return { ok: false, error: 'Sesión arcade no válida o ya cerrada.' };
   const config = configFromRow(row);
 
   let inputs: Uint8Array;
+  let commands: arcade.ArcadeCommand[];
   try {
     inputs = arcade.decodeInputLog(args.inputLog, arcade.maxMatchTicks(config));
+    commands = arcade.parseArcadeCommands(args.commands, config.humanSide ?? 'home', arcade.maxMatchTicks(config));
   } catch {
     return { ok: false, error: 'Registro de partido inválido.' };
   }
-  const result = arcade.runArcade(config, inputs);
+  const result = arcade.runArcade(config, inputs, commands);
   // A legit client submits at the final whistle; a short log means the match
   // was cut (CPU would have played the rest) — still legal, replay decides.
 
@@ -392,7 +412,7 @@ export async function submitArcadeResult(args: {
           homeStrength: 50,
           awayStrength: 50,
           events,
-          arcade: { config, inputLog: args.inputLog, stats: result.stats, difficulty: config.difficulty },
+          arcade: { config, inputLog: args.inputLog, commands, stats: result.stats, difficulty: config.difficulty },
         },
       })
       .where(eq(fixtures.id, row.fixtureId));

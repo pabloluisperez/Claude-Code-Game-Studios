@@ -16,6 +16,7 @@
   let status = $state<'playing' | 'submitting' | 'error'>('playing');
   let errorMsg = $state('');
   let lastLog = $state('');
+  let lastCommands = $state('[]');
 
   const labels: Record<string, string> = { facil: 'Fácil', normal: 'Normal', dificil: 'Difícil', leyenda: 'Leyenda' };
 
@@ -31,11 +32,12 @@
     void post('start', { sessionId: data.sessionId });
   }
 
-  async function submit(inputLog: string) {
+  async function submit(inputLog: string, commands: string) {
     status = 'submitting';
     lastLog = inputLog;
+    lastCommands = commands;
     try {
-      const r = await post('submit', { sessionId: data.sessionId, inputLog });
+      const r = await post('submit', { sessionId: data.sessionId, inputLog, commands });
       if (r.type === 'success') {
         matchLock.set(false);
         await goto(`/match/${data.fixtureId}?return=dashboard&done=1&arcade=1`, { invalidateAll: true });
@@ -70,7 +72,7 @@
       config={data.config}
       mode="play"
       {onStart}
-      onFinish={(r) => submit(r.inputLog)}
+      onFinish={(r) => submit(r.inputLog, JSON.stringify(r.commands))}
       onExit={() => goto(`/match/${data.fixtureId}?return=dashboard`)}
     />
     </div>
@@ -83,7 +85,7 @@
     <div class="alert alert-error flex-col items-start">
       <span>{errorMsg}</span>
       <div class="flex gap-2">
-        <button class="btn btn-sm" onclick={() => submit(lastLog)}>Reintentar envío</button>
+        <button class="btn btn-sm" onclick={() => submit(lastLog, lastCommands)}>Reintentar envío</button>
         <a class="btn btn-sm btn-ghost" href="/match/{data.fixtureId}?return=dashboard">Volver</a>
       </div>
     </div>

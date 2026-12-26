@@ -8,7 +8,7 @@
  * not cheating on speed. Attributes drive the outcomes (accuracy, tackles).
  */
 
-import { DIFFICULTY, GK_DIVE_REACH_MAX, GK_DIVE_REACH_MIN, GK_DIVE_TICKS, PITCH_LENGTH, PITCH_WIDTH, BOX_DEPTH, SLIDE_TICKS } from './constants.js';
+import { DIFFICULTY, MENTALITY_SHIFT, GK_DIVE_REACH_MAX, GK_DIVE_REACH_MIN, GK_DIVE_TICKS, PITCH_LENGTH, PITCH_WIDTH, BOX_DEPTH, SLIDE_TICKS } from './constants.js';
 import {
   GOAL_Y,
   POST_HI,
@@ -99,11 +99,11 @@ function moveTo(p: ArcadePlayer, tx: number, ty: number, it: Intent, urgent: boo
 
 /** Formation target for `p` given ball position and whether its team attacks. */
 export function shapeTarget(state: ArcadeState, p: ArcadePlayer, attacking: boolean): [number, number] {
-  const team = p.side === 'home' ? state.config.home : state.config.away;
-  const slot = FORMATIONS[team.formation][p.index] ?? FORMATIONS[team.formation][1]!;
+  const tac = state.tactics[p.side];
+  const slot = FORMATIONS[tac.formation][p.index] ?? FORMATIONS[tac.formation][1]!;
   const bd = depthOf(state, p.side, state.ball.x);
   const bw = widthOf(state, p.side, state.ball.y);
-  let depth = attacking ? slot.att[0] : slot.def[0];
+  let depth = (attacking ? slot.att[0] : slot.def[0]) + (p.index === 0 ? 0 : MENTALITY_SHIFT[tac.mentality]);
   depth += (bd - (attacking ? 0.55 : 0.4)) * (attacking ? 0.45 : 0.55);
   if (!attacking && p.role !== 'FWD') depth = Math.min(depth, bd - 0.03);
   depth = clamp(depth, 0.04, attacking ? 0.92 : 0.82);
@@ -397,6 +397,13 @@ export function cpuIntent(state: ArcadeState, p: ArcadePlayer, it: Intent, ctx: 
 
   const b = state.ball;
   const owner = playerById(state, b.owner);
+  if (state.restart?.kind === 'kickoff') {
+    // Kick-off: everyone holds their own half until the ball is played.
+    const [ux, uy] = norm(b.x - p.x, b.y - p.y);
+    p.fx = ux || p.fx;
+    p.fy = uy;
+    return;
+  }
   if (state.restart) {
     // Set pieces: attackers flood the box on corners/free kicks near goal.
     const r = state.restart;

@@ -69,6 +69,16 @@ export const PASS_TAP_TICKS = 8;
 export const PASS_ERROR_WORST = 0.2;
 export const PASS_ERROR_BEST = 0.025;
 export const PASS_ASSIST_COS = 0.6; // cone ≈ ±53°
+/** Fallback assist cone when nobody is in the narrow one (≈ ±80°). */
+export const PASS_ASSIST_WIDE_COS = 0.17;
+/** Human passing is assisted: error multiplier vs the raw passer error. */
+export const HUMAN_PASS_ERROR_MULT = 0.7;
+/** Held pass from here (depth fraction, metres off the centre line) is a cross. */
+export const CROSS_MIN_DEPTH = 0.72;
+export const CROSS_MIN_WIDTH = 14;
+/** Through ball: metres ahead of the receiver, by charge. */
+export const THROUGH_LEAD_MIN = 5;
+export const THROUGH_LEAD_MAX = 13;
 
 // Shooting
 export const SHOT_SPEED_MIN = 15;
@@ -118,6 +128,10 @@ export const RESTART_BALL_RETURN_SPEED = 18;
 export const RESTART_SETUP_MAX_TICKS = 150;
 export const HALFTIME_TICKS = 120;
 export const DEFAULT_HALF_SECONDS = 180;
+/** Substitutions allowed per team in an arcade match. */
+export const MAX_SUBS = 5;
+/** Team-shape depth shift by mentality (fraction of pitch length). */
+export const MENTALITY_SHIFT = { defensive: -0.07, balanced: 0, attacking: 0.07 } as const;
 
 export interface DifficultyProfile {
   /** CPU reaction delay (ticks) between decisions. */
@@ -134,7 +148,7 @@ export interface DifficultyProfile {
 
 export const DIFFICULTY: Record<ArcadeDifficulty, DifficultyProfile> = {
   facil: { reactTicks: 24, errorMult: 1.8, blunder: 0.35, pressers: 1, attrBonus: -0.14 },
-  normal: { reactTicks: 17, errorMult: 1.3, blunder: 0.2, pressers: 1, attrBonus: -0.05 },
-  dificil: { reactTicks: 13, errorMult: 1.1, blunder: 0.12, pressers: 1, attrBonus: 0 },
+  normal: { reactTicks: 18, errorMult: 1.35, blunder: 0.22, pressers: 1, attrBonus: -0.07 },
+  dificil: { reactTicks: 15, errorMult: 1.2, blunder: 0.15, pressers: 1, attrBonus: -0.04 },
   leyenda: { reactTicks: 9, errorMult: 0.95, blunder: 0.08, pressers: 2, attrBonus: 0.03 },
 };

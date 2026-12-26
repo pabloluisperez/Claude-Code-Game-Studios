@@ -45,12 +45,12 @@ export const load: PageServerLoad = async ({ params, parent, url }) => {
 
   const od = (fx.matchOutcomeData ?? {}) as {
     events?: StoredEvent[];
-    arcade?: { config: arcade.ArcadeConfig; inputLog: string };
+    arcade?: { config: arcade.ArcadeConfig; inputLog: string; commands?: arcade.ArcadeCommand[] };
   };
   const header = { homeName: fx.homeName, awayName: fx.awayName, homeScore: fx.homeScore ?? 0, awayScore: fx.awayScore ?? 0 };
 
   if (od.arcade && url.searchParams.get('goals') !== '1') {
-    return { kind: 'replay' as const, fixtureId: fx.id, header, config: od.arcade.config, inputLog: od.arcade.inputLog };
+    return { kind: 'replay' as const, fixtureId: fx.id, header, config: od.arcade.config, inputLog: od.arcade.inputLog, commands: od.arcade.commands ?? [] };
   }
 
   const goalsRaw = (od.events ?? []).filter((e) => e.type === 'goal' && !e.disallowed && (e.team === 'home' || e.team === 'away'));
