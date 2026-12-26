@@ -107,7 +107,7 @@
   let renderer: ArcadeRenderer | null = null;
   let viewHalf = 1;
   let input: ArcadeInput | null = null;
-  const sound = createSound();
+  const sound = createSound(untrack(() => config.ambience?.crowd ?? 0.7));
   let raf = 0;
   let last = 0;
   let acc = 0;
@@ -397,7 +397,7 @@
     void (async () => {
       const { ArcadeRenderer, viewFlipFor } = await import('./renderer');
       if (disposed) return;
-      const r = new ArcadeRenderer(viewFlipFor(mode === 'play' ? config.humanSide : null));
+      const r = new ArcadeRenderer(viewFlipFor(mode === 'play' ? config.humanSide : null), config.ambience);
       await r.init(host);
       if (disposed) { r.destroy(); return; }
       renderer = r;

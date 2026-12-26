@@ -98,6 +98,12 @@ export interface ArcadeConfig {
   readonly difficulty: ArcadeDifficulty;
   /** Real-time seconds per half. */
   readonly halfSeconds: number;
+  /**
+   * Stadium conditions from the manager game (0..1). `crowd` is the fill of
+   * the stands (visual only); `pitch` is the playing surface quality — a worn
+   * pitch slows the rolling ball and causes more bad touches. Default 0.7/0.8.
+   */
+  readonly ambience?: { readonly crowd: number; readonly pitch: number };
 }
 
 // ── Input ────────────────────────────────────────────────────────────────────

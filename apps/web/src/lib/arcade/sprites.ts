@@ -218,10 +218,10 @@ export function lookFor(id: string): { skin: number; hair: number } {
   return { skin: SKINS[h % SKINS.length]!, hair: HAIRS[(h >>> 8) % HAIRS.length]! };
 }
 
-/** Crowd texture: rows of fans on dark terraces, tiled across the stands. */
-export function buildCrowdTexture(seed = 7): Texture {
-  const w = 64;
-  const h = 32;
+/** Crowd texture: rows of fans on dark terraces, tiled across the stands. `fill` 0..1 = attendance. */
+export function buildCrowdTexture(seed = 7, fill = 0.7): Texture {
+  const w = 128;
+  const h = 64;
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
@@ -233,7 +233,7 @@ export function buildCrowdTexture(seed = 7): Texture {
     ctx.fillStyle = y % 8 === 0 ? '#3a3f4a' : '#323641';
     ctx.fillRect(0, y, w, 4);
     for (let x = 0; x < w; x += 2) {
-      if (rnd() < 0.12) continue; // empty seat
+      if (rnd() > fill) continue; // empty seat (attendance)
       const skin = SKINS[Math.floor(rnd() * SKINS.length)]!;
       ctx.fillStyle = shirts[Math.floor(rnd() * shirts.length)]!;
       ctx.fillRect(x, y + 2, 2, 2);

@@ -12,7 +12,9 @@ export interface ArcadeSound {
   destroy(): void;
 }
 
-export function createSound(): ArcadeSound {
+/** `crowdLevel` 0..1 = attendance: an empty ground is quiet, a full one roars. */
+export function createSound(crowdLevel = 0.7): ArcadeSound {
+  const base = 0.012 + 0.07 * Math.max(0, Math.min(1, crowdLevel));
   let ctx: AudioContext | null = null;
   let master: GainNode | null = null;
   let crowd: GainNode | null = null;
@@ -49,7 +51,7 @@ export function createSound(): ArcadeSound {
         const bp = ctx.createBiquadFilter();
         bp.type = 'bandpass'; bp.frequency.value = 550; bp.Q.value = 0.35;
         crowd = ctx.createGain();
-        crowd.gain.value = 0.05;
+        crowd.gain.value = base;
         src.connect(bp).connect(crowd).connect(master);
         src.start();
         void ctx.resume();
@@ -93,14 +95,14 @@ export function createSound(): ArcadeSound {
         const n = noiseSrc(c); const bp = c.createBiquadFilter(); const g = c.createGain();
         bp.type = 'bandpass'; bp.Q.value = 0.6;
         bp.frequency.setValueAtTime(400, t); bp.frequency.linearRampToValueAtTime(950, t + 1.2);
-        g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.55, t + 0.5);
+        g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.1 + 0.5 * Math.min(1, base / 0.07), t + 0.5); // goal roar scales with the crowd
         g.gain.exponentialRampToValueAtTime(0.001, t + 3.6);
         n.loop = true;
         n.connect(bp).connect(g).connect(out); n.start(t); n.stop(t + 3.7);
         if (crowd) {
           crowd.gain.cancelScheduledValues(t);
-          crowd.gain.setValueAtTime(0.05, t); crowd.gain.linearRampToValueAtTime(0.12, t + 0.6);
-          crowd.gain.linearRampToValueAtTime(0.05, t + 5);
+          crowd.gain.setValueAtTime(base, t); crowd.gain.linearRampToValueAtTime(base * 2.4, t + 0.6);
+          crowd.gain.linearRampToValueAtTime(base, t + 5);
         }
       });
     },

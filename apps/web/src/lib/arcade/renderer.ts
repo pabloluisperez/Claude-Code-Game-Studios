@@ -37,6 +37,14 @@ const CAM_END = END_GRASS + BOARD + 6;
 
 const GRASS_A = 0x5c9e31;
 const GRASS_B = 0x52922b;
+const DRY_GRASS = 0x9a9a45;
+const MUD = 0x6e5230;
+
+/** Linear blend of two 0xRRGGBB colours. */
+function mix(a: number, b: number, t: number): number {
+  const ch = (s: number) => Math.round(((a >> s) & 255) + ((((b >> s) & 255) - ((a >> s) & 255)) * t));
+  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+}
 const LINE = 0xf4f4ee;
 
 /** Which view the human sees: away-controlled matches are rotated 180°. */
@@ -82,7 +90,14 @@ export class ArcadeRenderer {
   private prevTick = -1;
   private prev: number[] = [];
 
-  constructor(private flip = false) {}
+  constructor(private flip = false, ambience?: { crowd: number; pitch: number }) {
+    this.crowdFill = Math.max(0.03, Math.min(1, ambience?.crowd ?? 0.7));
+    this.wear = Math.max(0, Math.min(1, 1 - (ambience?.pitch ?? 0.8)));
+  }
+
+  /** Stands fill (attendance) and pitch wear (1 − surface quality), 0..1. */
+  private crowdFill: number;
+  private wear: number;
 
   /** Turn the view 180° (scenery is point-symmetric, so only entity transforms change). */
   setFlip(f: boolean): void {
@@ -108,7 +123,7 @@ export class ArcadeRenderer {
     app.canvas.style.touchAction = 'none';
     app.canvas.style.imageRendering = 'pixelated';
     this.app = app;
-    this.crowd = buildCrowdTexture();
+    this.crowd = buildCrowdTexture(7, this.crowdFill);
     this.layer.sortableChildren = true;
     this.world.addChild(this.drawScenery(), this.drawPitch(), this.layer);
     this.drawGoals();
@@ -370,11 +385,14 @@ export class ArcadeRenderer {
     const x0 = -SIDE_GRASS - BOARD - STAND;
     const y0 = -END_GRASS - BOARD - STAND;
     g.rect(x0, y0, W - 2 * x0, L - 2 * y0).fill(0x262a33);
-    g.rect(-SIDE_GRASS, -END_GRASS, W + 2 * SIDE_GRASS, L + 2 * END_GRASS).fill(GRASS_A);
+    // A neglected pitch is yellower and loses its mowing stripes.
+    const grassA = mix(GRASS_A, DRY_GRASS, this.wear * 0.5);
+    const grassB = mix(grassA, mix(GRASS_B, DRY_GRASS, this.wear * 0.5), 1 - this.wear * 0.7);
+    g.rect(-SIDE_GRASS, -END_GRASS, W + 2 * SIDE_GRASS, L + 2 * END_GRASS).fill(grassA);
     const bands = 18;
     const bw = (L + 2 * END_GRASS) / bands;
-    for (let i = 0; i < bands; i += 2) g.rect(-SIDE_GRASS, -END_GRASS + i * bw, W + 2 * SIDE_GRASS, bw).fill(GRASS_B);
-    c.addChild(g);
+    for (let i = 0; i < bands; i += 2) g.rect(-SIDE_GRASS, -END_GRASS + i * bw, W + 2 * SIDE_GRASS, bw).fill(grassB);
+    c.addChild(g, this.drawWear());
     // Stands with crowd (tiled pixel texture), four sides.
     if (this.crowd) {
       const tile = (x: number, y: number, w: number, h: number) => {
@@ -423,9 +441,32 @@ export class ArcadeRenderer {
     return c;
   }
 
+  /** Bald and muddy patches where a poorly kept pitch suffers most. */
+  private drawWear(): Graphics {
+    const g = new Graphics();
+    const w = this.wear;
+    if (w < 0.08) return g;
+    let r = 0x9e3779b9;
+    const rnd = () => { r = (Math.imul(r ^ (r >>> 15), 2246822507) + 0x6d2b79f5) >>> 0; return r / 4294967296; };
+    const patch = (cx: number, cy: number, sx: number, sy: number, n: number, color: number, alpha: number) => {
+      for (let i = 0; i < n; i++) {
+        const x = cx + (rnd() - 0.5) * sx;
+        const y = cy + (rnd() - 0.5) * sy;
+        const rw = 0.6 + rnd() * 2.2 * (0.5 + w);
+        g.ellipse(x, y, rw, rw * (0.5 + rnd() * 0.5)).fill({ color, alpha: alpha * (0.6 + rnd() * 0.4) });
+      }
+    };
+    // Goalmouths take the worst of it, then the centre circle, then random dry spots.
+    patch(W / 2, 3, 14, 7, Math.round(w * 18), MUD, 0.25 + w * 0.5);
+    patch(W / 2, L - 3, 14, 7, Math.round(w * 18), MUD, 0.25 + w * 0.5);
+    patch(W / 2, L / 2, 16, 14, Math.round(w * 10), MUD, 0.15 + w * 0.4);
+    patch(W / 2, L / 2, W, L, Math.round(w * 40), DRY_GRASS, 0.2 + w * 0.35);
+    return g;
+  }
+
   private drawPitch(): Graphics {
     const g = new Graphics();
-    const stroke = { width: 0.14, color: LINE };
+    const stroke = { width: 0.14, color: LINE, alpha: 1 - this.wear * 0.4 };
     const arc = (cx: number, cy: number, r: number, a0: number, a1: number, n = 32) => {
       for (let i = 0; i <= n; i++) {
         const a = a0 + ((a1 - a0) * i) / n;

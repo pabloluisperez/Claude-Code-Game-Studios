@@ -211,3 +211,19 @@ describe('arcade manager commands', () => {
     expect(parseArcadeCommands(null, 'home', 1000)).toEqual([]);
   });
 });
+
+describe('arcade stadium conditions', () => {
+  it('test_worn_pitch_slows_the_rolling_ball', () => {
+    // Arrange: identical loose ball on a perfect and a ruined surface.
+    const roll = (pitch: number) => {
+      const s = createArcadeMatch({ ...makeConfig('pitch', 60, 60), ambience: { crowd: 0.5, pitch } });
+      s.restart = null; s.phase = 'play';
+      for (const p of s.players) { p.x = 5; p.y = 5; p.noTouchTicks = 9999; }
+      s.ball.owner = null; s.ball.x = 30; s.ball.y = 34; s.ball.z = 0; s.ball.vx = 12; s.ball.vy = 0; s.ball.vz = 0;
+      for (let k = 0; k < 120; k++) stepArcade(s, 0);
+      return s.ball.x - 30;
+    };
+    // Act + Assert: the ball travels clearly less on the bad pitch.
+    expect(roll(0.1)).toBeLessThan(roll(1) - 1);
+  });
+});

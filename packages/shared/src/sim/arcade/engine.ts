@@ -52,6 +52,11 @@ import {
   THROUGH_LEAD_MIN,
   THROUGH_LEAD_MAX,
   MAX_SUBS,
+  PITCH_WEAR_ROLL,
+  PITCH_WEAR_BAD_TOUCH,
+  DEFAULT_PITCH_QUALITY,
+  DEFAULT_HALF_SECONDS,
+  CPU_SUB_ENERGY,
   HUMAN_POKE_REACH,
   HUMAN_POKE_BASE,
   HUMAN_POKE_MISS_TICKS,
@@ -762,7 +767,10 @@ function movePlayer(state: ArcadeState, p: ArcadePlayer, it: Intent): void {
     // Energy.
     const sp = len(p.vx, p.vy);
     const drain = it.sprint && sp > 1 ? ENERGY_DRAIN_SPRINT : sp > 4 ? ENERGY_DRAIN_RUN : -ENERGY_RECOVER;
-    p.energy = clamp(p.energy - drain * (drain > 0 ? 1.4 - p.attrs.stamina : 1) * DT, 0, 1);
+    // Fatigue is scaled to the match length so a 4-minute and a 10-minute match
+    // both show a full game's worth of tiredness (stamina must matter).
+    const fscale = clamp((DEFAULT_HALF_SECONDS * TICK_RATE) / state.halfTicks, 0.5, 2);
+    p.energy = clamp(p.energy - drain * (drain > 0 ? (1.4 - p.attrs.stamina) * fscale : 1) * DT, 0, 1);
   }
 
   p.x = clamp(p.x + p.vx * DT, -3, PITCH_LENGTH + 3);
@@ -830,7 +838,7 @@ function updateBall(state: ArcadeState): void {
   const sp = len(b.vx, b.vy);
   if (sp > 0) {
     let nsp: number;
-    if (b.z <= 0.01) nsp = sp - (BALL_GROUND_FRICTION * sp + BALL_ROLL_DECEL) * DT;
+    if (b.z <= 0.01) nsp = sp - (BALL_GROUND_FRICTION * sp + BALL_ROLL_DECEL * (1 + PITCH_WEAR_ROLL * pitchWear(state))) * DT;
     else nsp = sp * (1 - BALL_AIR_DRAG * DT);
     if (nsp <= 0.05) {
       b.vx = b.vy = 0;
@@ -1031,7 +1039,7 @@ function looseBallContacts(state: ArcadeState, humanP: ArcadePlayer | null, mask
   }
 
   const trapMax = lerp(TRAP_SPEED_MIN, TRAP_SPEED_MAX, p.attrs.control);
-  const badP = clamp((rel - trapMax) / 8 + (b.z > 1.1 ? 0.3 * (1 - p.attrs.control) : 0), 0, 0.9);
+  const badP = clamp((rel - trapMax) / 8 + (b.z > 1.1 ? 0.3 * (1 - p.attrs.control) : 0) + PITCH_WEAR_BAD_TOUCH * pitchWear(state) * (1 - p.attrs.control), 0, 0.9);
   if (rand(state) < badP) {
     b.vx = b.vx * 0.35 + noise(state) * 3.5;
     b.vy = b.vy * 0.35 + noise(state) * 3.5;
@@ -1172,6 +1180,11 @@ export function stepArcade(state: ArcadeState, humanMask = 0): void {
     }
   }
 
+  // CPU manager: fresh legs for its most tired outfielders in the 2nd half.
+  if (state.half === 2 && !state.restart && (state.halfTick === Math.floor(state.halfTicks * 0.35) || state.halfTick === Math.floor(state.halfTicks * 0.65))) {
+    cpuSubstitutions(state);
+  }
+
   // Intents.
   const ctx = buildTeamCtx(state);
   const intents: Intent[] = state.players.map(() => ({ mx: 0, my: 0, speed: 0, sprint: false }));
@@ -1259,4 +1272,26 @@ export function applyArcadeCommand(state: ArcadeState, cmd: ArcadeCommand): bool
   if (state.pendingPass?.receiver === out.id) state.pendingPass.receiver = null;
   emit(state, { type: 'substitution', side: cmd.side, playerId: p.id, assistId: out.id });
   return true;
+}
+
+/** CPU sides swap up to two tired outfielders for same-role substitutes. */
+function cpuSubstitutions(state: ArcadeState): void {
+  for (const side of ['home', 'away'] as const) {
+    if (state.config.humanSide === side) continue;
+    const bench = (side === 'home' ? state.config.home : state.config.away).bench ?? [];
+    const tired = state.players
+      .filter((p) => p.side === side && p.index !== 0 && !p.sentOff && p.energy < CPU_SUB_ENERGY && p.id !== state.ball.owner)
+      .sort((a, b) => a.energy - b.energy);
+    let made = 0;
+    for (const p of tired) {
+      if (made >= 2 || state.subs[side].length >= MAX_SUBS) break;
+      const sub = bench.find((b) => !state.subs[side].includes(b.id) && b.role === p.role) ?? bench.find((b) => !state.subs[side].includes(b.id) && b.role !== 'GK');
+      if (sub && applyArcadeCommand(state, { tick: state.tick, side, kind: 'sub', outId: p.id, inId: sub.id })) made++;
+    }
+  }
+}
+
+/** 0 (perfect surface) .. 1 (ruined) from the stadium's pitch quality. */
+function pitchWear(state: ArcadeState): number {
+  return clamp(1 - (state.config.ambience?.pitch ?? DEFAULT_PITCH_QUALITY), 0, 1);
 }

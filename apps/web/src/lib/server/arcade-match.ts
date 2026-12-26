@@ -13,7 +13,7 @@
  *      replay so it can be re-watched.
  */
 
-import { db, players, clubs, fixtures, matchSessions, eq, and, ne, desc, inArray } from '@smt/db';
+import { db, players, clubs, fixtures, matchSessions, worldSnapshots, eq, and, ne, desc, inArray } from '@smt/db';
 import {
   arcade,
   type QuickMatchResult,
@@ -241,7 +241,7 @@ type SessionRow = typeof matchSessions.$inferSelect;
 
 /** Rebuild the frozen ArcadeConfig stored on an arcade session row. */
 export function configFromRow(row: SessionRow): ArcadeConfig {
-  const meta = row.preMatchSnapshot as { difficulty?: string; halfSeconds?: number };
+  const meta = row.preMatchSnapshot as { difficulty?: string; halfSeconds?: number; ambience?: { crowd: number; pitch: number } };
   return {
     seed: row.seed,
     home: row.currentLineupHome as unknown as ArcadeTeamInput,
@@ -249,7 +249,27 @@ export function configFromRow(row: SessionRow): ArcadeConfig {
     humanSide: row.playerClubSide === 'away' ? 'away' : 'home',
     difficulty: parseDifficulty(meta.difficulty),
     halfSeconds: meta.halfSeconds ?? 180,
+    ...(meta.ambience ? { ambience: meta.ambience } : {}),
   };
+}
+
+/**
+ * Stadium conditions for the match venue (0..1). At the user's own ground they
+ * come straight from the manager game's world state — attendance from
+ * `fan_attendance`, surface from `field_quality` (groundskeeper budget) — so
+ * neglecting the pitch or the fans shows on match day. AI venues (no world
+ * state of their own) scale with the club's strength.
+ */
+async function stadiumAmbience(playthroughId: string, userClubId: string, homeClubId: string): Promise<{ crowd: number; pitch: number }> {
+  const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+  if (homeClubId === userClubId) {
+    const [pt] = await db.select({ ws: worldSnapshots.worldState }).from(worldSnapshots).where(eq(worldSnapshots.playthroughId, playthroughId)).orderBy(desc(worldSnapshots.week)).limit(1);
+    const ws = (pt?.ws ?? {}) as Record<string, number>;
+    return { crowd: clamp01((ws.fan_attendance ?? 40) / 100), pitch: clamp01((ws.field_quality ?? 50) / 100) };
+  }
+  const [c] = await db.select({ s: clubs.strengthRating }).from(clubs).where(eq(clubs.id, homeClubId)).limit(1);
+  const st = c?.s ?? 50;
+  return { crowd: clamp01(0.25 + st / 130), pitch: clamp01(0.45 + st / 220) };
 }
 
 export type PrepareResult =
@@ -287,12 +307,13 @@ export async function prepareArcadeSession(args: {
   }
 
   const halfSeconds = (lengthMinutes * 60) / 2;
+  const ambience = await stadiumAmbience(playthroughId, clubId, teams.fx.homeClubId);
   const values = {
     currentLineupHome: teams.home as unknown as object[],
     currentLineupAway: teams.away as unknown as object[],
     currentFormationHome: teams.home.formation,
     currentFormationAway: teams.away.formation,
-    preMatchSnapshot: { kind: 'arcade', difficulty, halfSeconds } as unknown as object,
+    preMatchSnapshot: { kind: 'arcade', difficulty, halfSeconds, ambience } as unknown as object,
     updatedAt: new Date(),
   };
 

@@ -32,8 +32,8 @@ export const DRIBBLE_SPEED_MAX = 0.96;
 /** Speed multiplier at zero energy. */
 export const TIRED_SPEED_MULT = 0.78;
 /** Energy drain per second sprinting / running, scaled by (1.4 - stamina). */
-export const ENERGY_DRAIN_SPRINT = 0.018;
-export const ENERGY_DRAIN_RUN = 0.0035;
+export const ENERGY_DRAIN_SPRINT = 0.022;
+export const ENERGY_DRAIN_RUN = 0.005;
 export const ENERGY_RECOVER = 0.006;
 
 // Ball physics
@@ -43,6 +43,11 @@ export const BALL_ROLL_DECEL = 1.6; // m/s² constant rolling resistance
 export const BALL_AIR_DRAG = 0.08;
 export const BALL_BOUNCE = 0.5;
 export const BALL_RADIUS = 0.11;
+/** Worn pitch (wear 0..1): extra rolling resistance (fraction) and bad-touch chance. */
+export const PITCH_WEAR_ROLL = 0.6;
+export const PITCH_WEAR_BAD_TOUCH = 0.18;
+export const DEFAULT_PITCH_QUALITY = 0.8;
+export const DEFAULT_CROWD = 0.7;
 /** Lateral aftertouch acceleration (m/s²) and duration. */
 export const AFTERTOUCH_ACCEL = 9;
 export const AFTERTOUCH_LIFT = 4;
@@ -130,6 +135,8 @@ export const HALFTIME_TICKS = 120;
 export const DEFAULT_HALF_SECONDS = 180;
 /** Substitutions allowed per team in an arcade match. */
 export const MAX_SUBS = 5;
+/** CPU subs outfielders below this energy (2nd half, two checkpoints). */
+export const CPU_SUB_ENERGY = 0.55;
 /** Team-shape depth shift by mentality (fraction of pitch length). */
 export const MENTALITY_SHIFT = { defensive: -0.07, balanced: 0, attacking: 0.07 } as const;
 

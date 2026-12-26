@@ -28,22 +28,44 @@ punish lazy play.
   Top-down camera; play runs vertically on screen.
 - **Length**: 4, 6 or 10 real minutes (two halves, sides swap). Clock shows 1–90'.
 - **Controls**: move (arrows/WASD, stick, virtual joystick); **Pasar** (X/J/
-  Space, A): tap = ground pass to the best teammate in the aimed cone, hold =
-  lofted pass/through ball with power; **Tirar** (Z/K, B): hold to charge,
-  release to shoot; aim with the stick; **aftertouch** after a human kick bends
-  the ball sideways and lifts/dips it; **Sprint** (Shift/L, RT) drains energy.
-- **Defending**: Pasar = switch to the player nearest the ball; Tirar = slide
-  tackle in the movement direction. Running into the carrier = standing
-  challenge. When a teammate (not the keeper) has the ball, Pasar = "¡pásala!"
-  (he passes to you).
+  Space, A): tap = pass to feet of the teammate nearest the aimed direction
+  (narrow cone, then a wide fallback; auto-lofted when the lane is blocked and
+  the pass is long), hold = through ball into the receiver's run (ground,
+  lead grows with charge) or, from wide attacking areas, a cross to the most
+  open teammate in the box; **Tirar** (Z/K, B): hold to charge, release to
+  shoot (a tap is still a real shot); aim assist targets a corner — the stick's
+  lateral side, or the keeper's open side when pushing straight; **aftertouch**
+  after a human kick bends the ball; **Sprint** (Shift/L, RT) drains energy.
+- **Defending**: Pasar = switch to the player nearest the ball; Tirar next to
+  the carrier (≤ 1.9 m) = standing tackle (tackling + strength vs dribbling +
+  strength; a miss leaves you beaten briefly and clumsy ones can be fouls);
+  further away = slide tackle. Running into the carrier = automatic standing
+  challenge. When a teammate (not the keeper) has the ball, Pasar = "¡pásala!".
+- **Pause menu — manager tools**: substitutions from the real bench (max 5;
+  the substitute walks on from the halfway touchline) and tactics (formation
+  4-4-2 / 4-3-3 / 3-5-2 / 5-3-2; mentality defensive / balanced / attacking
+  shifts the team shape ±7 % of the pitch). Commands are logged with their
+  tick and replayed by the server. The CPU subs tired outfielders (energy
+  < 0.55) at two 2nd-half checkpoints.
+- **Stadium conditions** come from the manager game: at the user's ground,
+  stands fill with `fan_attendance` and the surface reflects `field_quality`
+  (groundskeeper budget). A worn pitch looks yellow, loses its stripes, shows
+  mud in the goalmouths and centre, slows the rolling ball and causes more bad
+  touches. Crowd noise scales with attendance. AI venues scale with strength.
+- **Visual style**: classic 16-bit overhead look — upright pixel sprites from
+  a high 3/4 camera, perspective goals, boards and stands; the camera turns at
+  half-time so the human always attacks up the screen.
 - **First-time finishes**: holding Tirar when a ball arrives = volley/header;
   holding Pasar = first-time pass.
 - **Auto-switch**: control follows your pass to the receiver; on defence it
   switches to a clearly closer player (throttled).
 - **Keepers** are always CPU-controlled (positioning, reaction, dives, rushes).
 - **Restarts**: kick-off, throw-in, corner, goal kick, free kick, penalty
-  (foul inside the box), keeper distribution. Human takers aim and use
-  Pasar/Tirar; a 5 s timeout auto-plays.
+  (foul inside the box), keeper distribution. No teleports: the ball rolls
+  back to the spot, the taker runs onto it, and after a goal both teams walk
+  back (stragglers placed after 2.5 s). At kick-offs everyone holds their own
+  half until the ball is played. Human takers (incl. goal kicks: tap = short,
+  hold = long) aim and use Pasar/Tirar; a 5 s timeout auto-plays.
 - **Fouls**: failed slide challenges can be fouls (more likely from behind and
   for aggressive players) → yellow / second-yellow red / rare straight red.
   Sent-off players leave the pitch.
@@ -102,6 +124,25 @@ ranges, trap limits, slide/tackle reach and timing, keeper reaction/reach,
 card base rate, restart waits, celebration/halftime length, default half
 length, and the `DIFFICULTY` table (reactTicks, errorMult, blunder,
 pressers, attrBonus). Formation shapes in `formations.ts`.
+
+Added in the playtest pass (2026-12-26), with safe ranges:
+- `SHOT_POST_INSET_WORST/BEST` 1.25/0.6 m (0.4–1.8): how tight to the post the
+  aim assist aims; tighter = more goals and more misses.
+- `SHOT_TAP_POWER` 0.5 (0.3–0.7): power of an uncharged shot.
+- `GK_BEAT_SPEED/PER_MS/REFLEX/DIVE` 16 / 0.05 / 0.42 / 0.09: chance a touched
+  shot still goes in; REFLEX sets how much keeper quality matters.
+- `HUMAN_POKE_REACH/BASE/MISS_TICKS` 1.9 m / 0.45 / 24: standing tackle.
+- `PASS_ASSIST_WIDE_COS` 0.17, `HUMAN_PASS_ERROR_MULT` 0.7 (0.5–1): passing help.
+- `THROUGH_LEAD_MIN/MAX` 5/13 m, `CROSS_MIN_DEPTH/WIDTH` 0.72/14 m.
+- `RESTART_BALL_RETURN_SPEED` 18 m/s, `RESTART_SETUP_MAX_TICKS` 150.
+- `MAX_SUBS` 5, `CPU_SUB_ENERGY` 0.55, `MENTALITY_SHIFT` ±0.07.
+- `ENERGY_DRAIN_SPRINT/RUN` 0.022/0.005, scaled by match length so short
+  matches still show fatigue.
+- `PITCH_WEAR_ROLL` 0.6, `PITCH_WEAR_BAD_TOUCH` 0.18, `DEFAULT_PITCH_QUALITY`
+  0.8, `DEFAULT_CROWD` 0.7.
+
+Balance target (proxy-human bot, 60 vs 60, 48 matches): Fácil ≥ 70 % wins,
+Normal 40–55 %, Difícil 10–25 %, Leyenda ≤ 10 %.
 
 ## 8. Acceptance Criteria
 
