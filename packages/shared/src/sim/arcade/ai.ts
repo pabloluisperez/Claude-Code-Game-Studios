@@ -191,8 +191,13 @@ interface PassOption {
   score: number;
 }
 
-/** Score all pass options for `p`. `cone` (optional unit vector) restricts direction (human assist). */
-export function bestPass(state: ArcadeState, p: ArcadePlayer, coneX = 0, coneY = 0, coneCos = -2): PassOption | null {
+/**
+ * Score all pass options for `p`. `cone` (optional unit vector) restricts
+ * direction (human assist). `noisy=false` makes the choice a pure function of
+ * the state (no RNG draw) — used for human passes so the on-screen receiver
+ * preview always matches who actually gets the ball.
+ */
+export function bestPass(state: ArcadeState, p: ArcadePlayer, coneX = 0, coneY = 0, coneCos = -2, noisy = true): PassOption | null {
   let best: PassOption | null = null;
   const pd = depthOf(state, p.side, p.x);
   const opps = state.players.filter((o) => o.side !== p.side && !o.sentOff);
@@ -223,7 +228,7 @@ export function bestPass(state: ArcadeState, p: ArcadePlayer, coneX = 0, coneY =
     if (lofted) score -= 0.35 + (1 - p.attrs.passing) * 0.4 + (open < 3 ? 0.5 : 0);
     if (open < 1.8) score -= 0.5;
     if (depthOf(state, p.side, tx) > 0.78) score += 0.25;
-    score += noise(state) * (1 - p.attrs.vision) * 0.35;
+    if (noisy) score += noise(state) * (1 - p.attrs.vision) * 0.35;
     if (coneCos > -2) score += ((dx * coneX + dy * coneY) / d) * 0.6; // prefer the aimed one
     if (!best || score > best.score) best = { target: t, x: tx, y: ty, lofted, score };
   }

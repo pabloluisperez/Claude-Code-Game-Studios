@@ -16,7 +16,7 @@
  */
 import { Application, Color, Container, Graphics, Sprite, Text, TilingSprite, type Texture } from 'pixi.js';
 import type { ArcadePlayer, ArcadeState } from '@smt/shared/sim/arcade/index';
-import { PITCH_LENGTH as L, PITCH_WIDTH as W, GOAL_WIDTH, GOAL_DEPTH, GOAL_HEIGHT, BOX_DEPTH, SIX_DEPTH } from '@smt/shared/sim/arcade/index';
+import { PITCH_LENGTH as L, PITCH_WIDTH as W, GOAL_WIDTH, GOAL_DEPTH, GOAL_HEIGHT, BOX_DEPTH, SIX_DEPTH, attackGoalX } from '@smt/shared/sim/arcade/index';
 import { buildCrowdTexture, buildPlayerFrames, lookFor, type Facing, type FrameKey } from './sprites';
 import { buildPitchTexture, mowingFor, MOWING_PATTERNS, PITCH_MPP, type MowingPattern } from './pitch-texture';
 
@@ -24,10 +24,12 @@ const GOAL_Y = W / 2;
 const POST_LO = GOAL_Y - GOAL_WIDTH / 2;
 const POST_HI = GOAL_Y + GOAL_WIDTH / 2;
 /** Metres per sprite pixel (figures are drawn bigger than life so they read). */
-const PX = 0.15;
+const PX = 0.17;
 /** Screen-up offset per metre of height (3/4 camera). */
 const ZK = 0.9;
 const BALL_R = 0.26;
+/** Metres the camera frames ahead of the team in possession. */
+const CAMERA_LEAD = 7;
 // Scenery (metres beyond the lines)
 const SIDE_GRASS = 4;
 const END_GRASS = 5;
@@ -68,6 +70,10 @@ export class ArcadeRenderer {
   private ball = new Graphics();
   private ballShadow = new Graphics();
   private ring = new Graphics();
+  /** Pass receiver preview: ring at the feet + edge arrow when off-screen. */
+  private recvRing = new Graphics();
+  private recvArrow = new Graphics();
+  private recvTag = new Graphics();
   private arrow = new Graphics();
   private label: Text | null = null;
   private labelFor: string | null = null;
@@ -139,7 +145,14 @@ export class ArcadeRenderer {
     this.marker.visible = false;
     this.ring.visible = false;
     this.layer.addChild(this.ring);
-    app.stage.addChild(this.world, this.marker, this.mini);
+    this.recvRing.ellipse(0, 0, 1, 0.55).fill({ color: 0x38bdf8, alpha: 0.25 }).stroke({ width: 0.2, color: 0x38bdf8 });
+    this.recvRing.visible = false;
+    this.recvTag.poly([-0.45, -4.3, 0.45, -4.3, 0, -3.6]).fill(0x38bdf8).stroke({ width: 0.08, color: 0x0b1320 });
+    this.recvTag.visible = false;
+    this.layer.addChild(this.recvRing, this.recvTag);
+    this.recvArrow.poly([0, -11, 9, 7, -9, 7]).fill(0x38bdf8).stroke({ width: 2, color: 0x0b1320 });
+    this.recvArrow.visible = false;
+    app.stage.addChild(this.world, this.marker, this.recvArrow, this.mini);
     this.mini.addChild(this.miniBg);
     this.ro = new ResizeObserver(() => this.layout());
     this.ro.observe(container);
@@ -154,7 +167,8 @@ export class ArcadeRenderer {
     const h = this.app.screen.height;
     // ~34 m along the direction of play, ≥ ~30 m across: close, readable framing
     // on landscape desktops and portrait phones alike.
-    this.ppm = Math.max(4, Math.min(h / 34, w / 30));
+    // Wide enough to see passing options: ~44 m along play, ≥ ~38 m across.
+    this.ppm = Math.max(4, Math.min(h / 44, w / 38));
     this.world.scale.set(this.ppm);
     const mw = w < 500 ? 62 : 80;
     this.miniScale = mw / W;
@@ -209,7 +223,7 @@ export class ArcadeRenderer {
   }
 
   /** Draw `state`; `alpha` (0..1) blends from the captured previous tick. */
-  render(state: ArcadeState, alpha = 1): void {
+  render(state: ArcadeState, alpha = 1, receiverId: string | null = null): void {
     if (!this.ready || !this.app) return;
     if (this.sprites.length === 0) this.buildSprites(state);
     const now = performance.now();
@@ -237,7 +251,14 @@ export class ArcadeRenderer {
     const lm = Math.hypot(lax, lay);
     const k = lm > 7 ? 7 / lm : 1;
     const tx = bx + lax * k;
-    const ty = by + lay * k - 1.2; // aim slightly above the ball: figures extend upward
+    // Lead the play: frame more of the pitch ahead of the team on the ball.
+    const owner = b.owner ? state.players.find((p) => p.id === b.owner) : undefined;
+    let lead = 0;
+    if (owner) {
+      const gx = attackGoalX(state, owner.side);
+      lead = Math.sign(this.py(gx, GOAL_Y) - by) * CAMERA_LEAD;
+    }
+    const ty = by + lay * k - 1.2 + lead; // aim slightly above the ball: figures extend upward
     const sw = this.app.screen.width / this.ppm;
     const sh = this.app.screen.height / this.ppm;
     const clampAxis = (c: number, half: number, lo: number, hi: number) =>
@@ -343,6 +364,37 @@ export class ArcadeRenderer {
       const sy = this.world.position.y + y * this.ppm;
       this.arrow.position.set(sx, sy - this.ppm * 2.9 - 10 + Math.sin(t * 7) * 2);
       this.label?.position.set(sx, sy + this.ppm * 0.45);
+    }
+
+    // Pass receiver preview (who a pass would go to right now).
+    const ri = receiverId ? state.players.findIndex((p) => p.id === receiverId) : -1;
+    this.recvRing.visible = this.recvArrow.visible = this.recvTag.visible = false;
+    if (ri >= 0) {
+      const rp = state.players[ri]!;
+      const x = this.px(ip(rp.x, ri * 2), ip(rp.y, ri * 2 + 1));
+      const y = this.py(ip(rp.x, ri * 2), ip(rp.y, ri * 2 + 1));
+      this.recvRing.visible = true;
+      this.recvRing.position.set(x, y);
+      this.recvRing.scale.set(0.85 + Math.sin(t * 8) * 0.05);
+      this.recvRing.zIndex = y - 0.7;
+      this.recvTag.visible = true;
+      this.recvTag.position.set(x, y + Math.sin(t * 7) * 0.15);
+      this.recvTag.zIndex = 10_000; // always above heads
+      // Off-screen: arrow on the screen edge pointing at the receiver.
+      const sx = this.world.position.x + x * this.ppm;
+      const sy = this.world.position.y + y * this.ppm;
+      const W2 = this.app.screen.width;
+      const H2 = this.app.screen.height;
+      if (sx < 0 || sy < 0 || sx > W2 || sy > H2) {
+        const cx2 = W2 / 2;
+        const cy2 = H2 / 2;
+        const dx = sx - cx2;
+        const dy = sy - cy2;
+        const f = Math.min((cx2 - 24) / Math.max(1, Math.abs(dx)), (cy2 - 24) / Math.max(1, Math.abs(dy)));
+        this.recvArrow.visible = true;
+        this.recvArrow.position.set(cx2 + dx * f, cy2 + dy * f);
+        this.recvArrow.rotation = Math.atan2(dy, dx) + Math.PI / 2;
+      }
     }
 
     // Minimap

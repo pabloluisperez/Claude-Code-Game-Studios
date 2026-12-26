@@ -46,6 +46,9 @@ import {
   POST_RADIUS,
   RESTART_HUMAN_TIMEOUT,
   RESTART_WAIT_TICKS,
+  HUMAN_SWITCH_MARGIN,
+  HUMAN_AUTO_TACKLE_BONUS,
+  DEFEND_ASSIST_SPEED,
   PASS_ASSIST_WIDE_COS,
   CROSS_MIN_DEPTH,
   CROSS_MIN_WIDTH,
@@ -483,6 +486,27 @@ function pickControlled(state: ArcadeState, side: ArcadeSide, exclude: string | 
  * to a defender, hold = long ball. Assist picks the teammate nearest the stick
  * direction (narrow cone first, then a wide one) and control follows the pass.
  */
+/** Receiver a human pass in direction (cx, cy) goes to (pure: no RNG). */
+function humanPassTarget(state: ArcadeState, p: ArcadePlayer, cx: number, cy: number) {
+  return bestPass(state, p, cx, cy, PASS_ASSIST_COS, false) ?? bestPass(state, p, cx, cy, PASS_ASSIST_WIDE_COS, false);
+}
+
+/**
+ * Who would receive a pass from the controlled carrier right now with this
+ * input mask (null if the human is not on the ball). Pure — safe to call from
+ * the UI every frame for the receiver marker.
+ */
+export function previewHumanPass(state: ArcadeState, mask: number): string | null {
+  const p = playerById(state, state.controlledId);
+  if (!p || state.ball.owner !== p.id || state.config.humanSide !== p.side) return null;
+  let [cx, cy] = inputDir(mask);
+  if (cx === 0 && cy === 0) {
+    cx = p.fx;
+    cy = p.fy;
+  }
+  return humanPassTarget(state, p, cx, cy)?.target.id ?? null;
+}
+
 function humanPass(state: ArcadeState, p: ArcadePlayer, mask: number, hold: number, restart: RestartKind | null = null): void {
   let [cx, cy] = inputDir(mask);
   if (cx === 0 && cy === 0) {
@@ -491,7 +515,7 @@ function humanPass(state: ArcadeState, p: ArcadePlayer, mask: number, hold: numb
   }
   const tap = hold <= PASS_TAP_TICKS || restart === 'throw_in';
   const power = clamp(hold / PASS_HOLD_TICKS_MAX, 0, 1);
-  const opt = bestPass(state, p, cx, cy, PASS_ASSIST_COS) ?? bestPass(state, p, cx, cy, PASS_ASSIST_WIDE_COS);
+  const opt = humanPassTarget(state, p, cx, cy);
   let receiver: string | null = opt?.target.id ?? null;
   if (tap) {
     if (opt) passTo(state, p, opt.x, opt.y, opt.lofted && restart !== 'throw_in', 1, receiver);
@@ -596,7 +620,7 @@ function processHuman(state: ArcadeState, mask: number, it: Intent): ArcadePlaye
     if (best && best.id !== p.id) {
       const dBest = len(best.x - b.x, best.y - b.y);
       const dCur = len(p.x - b.x, p.y - b.y);
-      if (dCur > dBest + 5) {
+      if (dCur > dBest + HUMAN_SWITCH_MARGIN) {
         p = best;
         state.controlledId = best.id;
         state.switchCooldown = 30;
@@ -705,6 +729,18 @@ function processHuman(state: ArcadeState, mask: number, it: Intent): ArcadePlaye
     p.actionTicks = SLIDE_TICKS;
     p.ax = sx;
     p.ay = sy;
+  }
+  // Defensive assist: no stick input while they have the ball → close the
+  // carrier down (goal side), so pressing does not need perfect steering.
+  if (it.speed === 0 && owner && owner.side !== side && p.action === 'run') {
+    const og = ownGoalX(state, side);
+    const [gx, gy] = norm(og - owner.x, GOAL_Y - owner.y);
+    const tx = owner.x + owner.vx * 0.3 + gx * 0.8;
+    const ty = owner.y + owner.vy * 0.3 + gy * 0.8;
+    const [ux, uy] = norm(tx - p.x, ty - p.y);
+    it.mx = ux;
+    it.my = uy;
+    it.speed = len(tx - p.x, ty - p.y) > 0.5 ? DEFEND_ASSIST_SPEED : 0;
   }
   // Assist: no stick input while our pass is coming → run onto it.
   if (it.speed === 0 && !owner && state.pendingPass?.side === side) {
@@ -1101,7 +1137,8 @@ function carrierContests(state: ArcadeState): void {
       }
       continue;
     }
-    const pSteal = clamp(0.16 + 0.42 * (d.attrs.tackling - c.attrs.dribbling) + 0.22 * (d.attrs.strength - c.attrs.strength), 0.04, 0.6);
+    const humanD = d.side === state.config.humanSide && d.id === state.controlledId;
+    const pSteal = clamp(0.16 + (humanD ? HUMAN_AUTO_TACKLE_BONUS : 0) + 0.42 * (d.attrs.tackling - c.attrs.dribbling) + 0.22 * (d.attrs.strength - c.attrs.strength), 0.04, 0.7);
     if (rand(state) < pSteal) {
       c.noTouchTicks = 22;
       state.stats[d.side].tackles++;

@@ -11,7 +11,7 @@ import type { ArcadeDifficulty } from './types.js';
  * Stored in each session's config; replays from another version are not
  * re-simulated (the viewer falls back to re-enacted goal clips).
  */
-export const ARCADE_ENGINE_VERSION = 3;
+export const ARCADE_ENGINE_VERSION = 4;
 
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
@@ -114,9 +114,15 @@ export const STANDING_TACKLE_REACH = 0.95;
 export const STANDING_TACKLE_EVERY = 14;
 export const FOUL_YELLOW_BASE = 0.12;
 /** Human SHOOT next to the carrier = standing tackle: reach (m), base win chance, miss recovery ticks. */
-export const HUMAN_POKE_REACH = 1.9;
-export const HUMAN_POKE_BASE = 0.45;
-export const HUMAN_POKE_MISS_TICKS = 24;
+export const HUMAN_POKE_REACH = 2.4;
+export const HUMAN_POKE_BASE = 0.55;
+export const HUMAN_POKE_MISS_TICKS = 16;
+/** Extra win chance for automatic standing challenges by the human-controlled defender. */
+export const HUMAN_AUTO_TACKLE_BONUS = 0.12;
+/** Defensive assist speed (fraction of max) when the human leaves the stick idle. */
+export const DEFEND_ASSIST_SPEED = 0.85;
+/** Auto-switch on defence when another player is this many metres closer. */
+export const HUMAN_SWITCH_MARGIN = 3;
 
 // Goalkeeping
 export const GK_REACT_MIN_TICKS = 4;

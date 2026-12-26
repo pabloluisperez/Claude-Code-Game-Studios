@@ -10,7 +10,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import {
-    createArcadeMatch, stepArcade, matchMinute, encodeInputLog, decodeInputLog, maxMatchTicks, applyArcadeCommand, MAX_SUBS, positionOf, positionRating, deriveArcadeAttrs,
+    createArcadeMatch, stepArcade, matchMinute, encodeInputLog, decodeInputLog, maxMatchTicks, applyArcadeCommand, previewHumanPass, MAX_SUBS, positionOf, positionRating, deriveArcadeAttrs,
     createHighlightState, HIGHLIGHT_MAX_TICKS, SHOT_CHARGE_TICKS, PASS_HOLD_TICKS_MAX,
     type ArcadeConfig, type ArcadeEvent, type ArcadeState, type ArcadeAttrs, type ArcadePlayer,
     type HighlightContext, type ArcadeCommand, type ArcadeFormation, type ArcadeMentality, type ArcadePosition,
@@ -65,6 +65,7 @@
   const mySide = untrack(() => config.humanSide ?? 'home');
   const issued: ArcadeCommand[] = [];
   let cmdIdx = 0;
+  let lastMask = 0;
   let pauseTab = $state<'menu' | 'subs' | 'tactics'>('menu');
   let subOut = $state<string | null>(null);
   let subIn = $state<string | null>(null);
@@ -189,6 +190,7 @@
     }
     renderer?.capture(st);
     stepArcade(st, mask);
+    lastMask = mask;
     if (mode === 'play') masks.push(mask);
     if (mode !== 'highlight') snapshot();
   }
@@ -334,7 +336,8 @@
       if (mode !== 'highlight' && !replayDone && goalAbs >= 0 && st.phase === 'goal' && total - goalAbs >= 90) startReplay();
       if (st.phase !== 'goal') replayDone = false;
     }
-    renderer?.render(st, started && !paused && !ended ? Math.min(1, acc / STEP_MS) : 1);
+    const receiver = mode === 'play' && started && !ended ? previewHumanPass(st, lastMask) : null;
+    renderer?.render(st, started && !paused && !ended ? Math.min(1, acc / STEP_MS) : 1, receiver);
   }
 
   function begin(): void {

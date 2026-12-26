@@ -36,8 +36,9 @@ punish lazy play.
   shoot (a tap is still a real shot); aim assist targets a corner — the stick's
   lateral side, or the keeper's open side when pushing straight; **aftertouch**
   after a human kick bends the ball; **Sprint** (Shift/L, RT) drains energy.
-- **Defending**: Pasar = switch to the player nearest the ball; Tirar next to
-  the carrier (≤ 1.9 m) = standing tackle (tackling + strength vs dribbling +
+- **Defending**: Pasar = switch to the player nearest the ball (auto-switch
+  when another is 3 m closer); with the stick idle your defender closes the
+  carrier down goal-side automatically; Tirar next to the carrier (≤ 2.4 m) = standing tackle (tackling + strength vs dribbling +
   strength; a miss leaves you beaten briefly and clumsy ones can be fouls);
   further away = slide tackle. Running into the carrier = automatic standing
   challenge. When a teammate (not the keeper) has the ball, Pasar = "¡pásala!".
@@ -52,6 +53,10 @@ punish lazy play.
   (groundskeeper budget). A worn pitch looks yellow, loses its stripes, shows
   mud in the goalmouths and centre, slows the rolling ball and causes more bad
   touches. Crowd noise scales with attendance. AI venues scale with strength.
+- **Pass preview**: while on the ball, a blue marker shows exactly who a
+  pass in the current direction would reach (human receiver choice has no
+  randomness, so the preview is exact), with an edge arrow when off-screen.
+  The camera shows ~44 m of play and leads ahead of the team in possession.
 - **Visual style**: classic 16-bit overhead look — upright pixel sprites from
   a high 3/4 camera, perspective goals, boards and stands; the camera turns at
   half-time so the human always attacks up the screen.
@@ -133,7 +138,9 @@ Added in the playtest pass (2026-12-26), with safe ranges:
 - `SHOT_TAP_POWER` 0.5 (0.3–0.7): power of an uncharged shot.
 - `GK_BEAT_SPEED/PER_MS/REFLEX/DIVE` 16 / 0.05 / 0.42 / 0.09: chance a touched
   shot still goes in; REFLEX sets how much keeper quality matters.
-- `HUMAN_POKE_REACH/BASE/MISS_TICKS` 1.9 m / 0.45 / 24: standing tackle.
+- `HUMAN_POKE_REACH/BASE/MISS_TICKS` 2.4 m / 0.55 / 16: standing tackle;
+  `HUMAN_AUTO_TACKLE_BONUS` 0.12, `DEFEND_ASSIST_SPEED` 0.85,
+  `HUMAN_SWITCH_MARGIN` 3 m.
 - `PASS_ASSIST_WIDE_COS` 0.17, `HUMAN_PASS_ERROR_MULT` 0.7 (0.5–1): passing help.
 - `THROUGH_LEAD_MIN/MAX` 5/13 m, `CROSS_MIN_DEPTH/WIDTH` 0.72/14 m.
 - `RESTART_BALL_RETURN_SPEED` 18 m/s, `RESTART_SETUP_MAX_TICKS` 150.

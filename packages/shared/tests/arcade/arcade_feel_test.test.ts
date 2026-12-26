@@ -264,3 +264,33 @@ describe('arcade keeper distribution', () => {
     expect(s.ball.vz).toBeLessThan(1.5);
   });
 });
+
+describe('arcade pass preview + defensive assist', () => {
+  it('test_pass_preview_matches_actual_receiver', async () => {
+    const { previewHumanPass } = await import('../../src/sim/arcade/index.js');
+    for (const [mask, seed] of [[INPUT.RIGHT, 'pv1'], [INPUT.RIGHT | INPUT.UP, 'pv2'], [INPUT.DOWN, 'pv3'], [0, 'pv4']] as const) {
+      // Arrange: carrier in midfield with teammates spread around.
+      const { s, me } = openPlay(seed, 45, 34);
+      s.players.filter((p) => p.side === 'home' && p !== me && p.index > 0).forEach((p, i) => { p.x = 30 + (i % 4) * 9; p.y = 8 + i * 5.5; });
+      // Act
+      const predicted = previewHumanPass(s, mask);
+      stepArcade(s, mask | INPUT.PASS);
+      stepArcade(s, mask);
+      // Assert: control follows the pass to exactly the previewed teammate.
+      expect(predicted).not.toBeNull();
+      expect(s.controlledId).toBe(predicted);
+    }
+  });
+
+  it('test_idle_defender_closes_down_the_carrier', () => {
+    const s = createArcadeMatch(makeConfig('assist', 60, 60, { humanSide: 'home' }));
+    s.restart = null; s.phase = 'play';
+    const carrier = s.players.find((p) => p.side === 'away' && p.index === 10)!;
+    const me = s.players.find((p) => p.side === 'home' && p.index === 3)!;
+    carrier.x = 40; carrier.y = 30; s.ball.owner = carrier.id; s.ball.x = 39.5; s.ball.y = 30;
+    me.x = 30; me.y = 30; s.controlledId = me.id; s.switchCooldown = 999;
+    const d0 = Math.hypot(carrier.x - me.x, carrier.y - me.y);
+    for (let k = 0; k < 40; k++) stepArcade(s, 0);
+    expect(Math.hypot(carrier.x - me.x, carrier.y - me.y)).toBeLessThan(d0 - 2);
+  });
+});
