@@ -36,7 +36,7 @@ import {
   type InteractiveState,
 } from '$lib/server/interactive-match';
 import { players as playersTable, matchSessions } from '@smt/db';
-import type { MatchDecision } from '@smt/shared';
+import { arcade, type MatchDecision } from '@smt/shared';
 
 /** Build the client view for an in-progress interactive session (pause panel). */
 async function buildInteractiveView(st: InteractiveState, userSide: 'home' | 'away') {
@@ -298,11 +298,11 @@ export const load: PageServerLoad = async ({ params, parent, url }) => {
         : null;
 
   // 2D viewer availability (ADR-034).
-  const outcomeData = fx.matchOutcomeData as { events?: { type: string; disallowed?: boolean }[]; arcade?: unknown } | null;
+  const outcomeData = fx.matchOutcomeData as { events?: { type: string; disallowed?: boolean }[]; arcade?: { config?: { engineVersion?: number } } } | null;
   const viewer =
     fx.status === 'played' && outcomeData
       ? {
-          hasReplay: Boolean(outcomeData.arcade),
+          hasReplay: outcomeData.arcade?.config?.engineVersion === arcade.ARCADE_ENGINE_VERSION,
           goals: (outcomeData.events ?? []).filter((e) => e.type === 'goal' && !e.disallowed).length,
         }
       : null;

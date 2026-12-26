@@ -241,7 +241,7 @@ type SessionRow = typeof matchSessions.$inferSelect;
 
 /** Rebuild the frozen ArcadeConfig stored on an arcade session row. */
 export function configFromRow(row: SessionRow): ArcadeConfig {
-  const meta = row.preMatchSnapshot as { difficulty?: string; halfSeconds?: number; ambience?: { crowd: number; pitch: number } };
+  const meta = row.preMatchSnapshot as { difficulty?: string; halfSeconds?: number; ambience?: { crowd: number; pitch: number }; engineVersion?: number };
   return {
     seed: row.seed,
     home: row.currentLineupHome as unknown as ArcadeTeamInput,
@@ -250,6 +250,7 @@ export function configFromRow(row: SessionRow): ArcadeConfig {
     difficulty: parseDifficulty(meta.difficulty),
     halfSeconds: meta.halfSeconds ?? 180,
     ...(meta.ambience ? { ambience: meta.ambience } : {}),
+    ...(meta.engineVersion ? { engineVersion: meta.engineVersion } : {}),
   };
 }
 
@@ -313,7 +314,7 @@ export async function prepareArcadeSession(args: {
     currentLineupAway: teams.away as unknown as object[],
     currentFormationHome: teams.home.formation,
     currentFormationAway: teams.away.formation,
-    preMatchSnapshot: { kind: 'arcade', difficulty, halfSeconds, ambience } as unknown as object,
+    preMatchSnapshot: { kind: 'arcade', difficulty, halfSeconds, ambience, engineVersion: arcade.ARCADE_ENGINE_VERSION } as unknown as object,
     updatedAt: new Date(),
   };
 
@@ -399,6 +400,10 @@ export async function submitArcadeResult(args: {
   // Synthetic players don't exist in `players`: keep their goals/cards on the
   // score sheet but without a player id (no suspensions/effects to apply).
   const isReal = (id: string | undefined) => Boolean(id) && !id!.startsWith(SYNTHETIC_PREFIX);
+  const playedIds = (side: 'home' | 'away'): string[] => [
+    ...config[side].players.map((p) => p.id),
+    ...result.events.filter((e) => e.type === 'substitution' && e.side === side && e.playerId).map((e) => e.playerId!),
+  ];
   const events = arcade.arcadeToMatchEvents(result).map((e) => (isReal(e.player_id) ? e : { ...e, player_id: undefined }));
   const quick: QuickMatchResult = {
     homeScore: result.homeScore,
@@ -407,8 +412,10 @@ export async function submitArcadeResult(args: {
     homeStrength: 50,
     awayStrength: 50,
     events: events as unknown as QuickMatchResult['events'],
-    homeStarterIds: config.home.players.map((p) => p.id).filter((id) => isReal(id)),
-    awayStarterIds: config.away.players.map((p) => p.id).filter((id) => isReal(id)),
+    // Everyone who played (starters + substitutes who came on) gets the match
+    // fatigue/morale, as in manager mode (which passes the final lineup).
+    homeStarterIds: playedIds('home').filter((id) => isReal(id)),
+    awayStarterIds: playedIds('away').filter((id) => isReal(id)),
   };
 
   await db.transaction(async (tx) => {

@@ -56,6 +56,9 @@
     <a class="btn btn-sm btn-ghost" href="/match/{data.fixtureId}">← Volver al partido</a>
   </div>
 
+  {#if data.kind === 'goals' && data.staleReplay}
+    <div class="alert alert-info text-sm">La repetición completa se grabó con una versión anterior del motor de juego; te mostramos los goles recreados.</div>
+  {/if}
   {#if data.kind === 'replay'}
     <div class="h-[calc(100dvh-9rem)] min-h-[360px] overflow-hidden rounded-lg">
       <ArcadeMatch config={data.config} mode="replay" inputLog={data.inputLog} commands={data.commands} onExit={() => history.back()} />

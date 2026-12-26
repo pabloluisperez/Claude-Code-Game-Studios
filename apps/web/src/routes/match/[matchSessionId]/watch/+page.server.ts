@@ -8,7 +8,7 @@
 import type { PageServerLoad } from './$types';
 import { error, redirect } from '@sveltejs/kit';
 import { db, fixtures, clubs, players, eq, alias, inArray } from '@smt/db';
-import type { arcade } from '@smt/shared';
+import { arcade } from '@smt/shared';
 import { loadFixtureTeams } from '$lib/server/arcade-match';
 
 interface StoredEvent {
@@ -49,7 +49,10 @@ export const load: PageServerLoad = async ({ params, parent, url }) => {
   };
   const header = { homeName: fx.homeName, awayName: fx.awayName, homeScore: fx.homeScore ?? 0, awayScore: fx.awayScore ?? 0 };
 
-  if (od.arcade && url.searchParams.get('goals') !== '1') {
+  // Replays only re-simulate on the engine version that recorded them.
+  const replayable = !!od.arcade && od.arcade.config.engineVersion === arcade.ARCADE_ENGINE_VERSION;
+  const staleReplay = !!od.arcade && !replayable;
+  if (replayable && od.arcade && url.searchParams.get('goals') !== '1') {
     return { kind: 'replay' as const, fixtureId: fx.id, header, config: od.arcade.config, inputLog: od.arcade.inputLog, commands: od.arcade.commands ?? [] };
   }
 
@@ -85,5 +88,5 @@ export const load: PageServerLoad = async ({ params, parent, url }) => {
         scorerName: (g.player_id && nameById.get(g.player_id)) || `Gol del ${side === 'home' ? fx.homeName : fx.awayName}`,
       };
     });
-  return { kind: 'goals' as const, fixtureId: fx.id, header, config, goals };
+  return { kind: 'goals' as const, fixtureId: fx.id, header, config, goals, staleReplay };
 };

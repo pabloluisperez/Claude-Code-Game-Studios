@@ -51,6 +51,28 @@ Constraints from the project:
 8. **Difficulty** = CPU reaction delay, decision noise, pressing intensity and
    a small attribute bonus/malus. The CPU never gets extra speed beyond its
    players' attributes.
+9. **Manager commands in the replay (2026-12-26)**. Substitutions (real
+   bench, max 5) and tactic changes (formation, mentality) from the pause
+   menu are `ArcadeCommand`s logged with the tick they apply at. The client
+   submits them as JSON next to the input log; the server validates the shape
+   (`parseArcadeCommands`: own side only, ascending ticks, ≤ 40 entries) and
+   `runArcade` re-applies them through `applyArcadeCommand`, which re-checks
+   legality (bench membership, sub count, not sent off). CPU substitutions are
+   deterministic inside the engine (no log needed). Commands are stored in
+   `matchOutcomeData.arcade.commands` and re-applied by the 2D viewer.
+10. **Stadium conditions (2026-12-26)**. `ArcadeConfig.ambience = { crowd,
+    pitch, mowing? }` (0..1) is frozen in the session's pre-match snapshot:
+    at the user's ground from the latest world snapshot (`fan_attendance`,
+    `field_quality`), at AI grounds from club strength. `pitch` also has a
+    small gameplay effect (rolling resistance, bad touches), so it is part of
+    the replayed config; `crowd` and `mowing` are visual/audio only.
+11. **Presentation (2026-12-26)**. Classic 16-bit overhead look: upright
+    procedural pixel sprites, 3/4 perspective goals depth-sorted with players,
+    a baked pixel pitch surface (six mowing patterns, wear as trampled earth),
+    stands whose density follows attendance; interpolated rendering between
+    engine ticks; camera turns at half-time so the human attacks upward.
+    Restarts walk in (ball-boy return, taker runs to the ball, kick-off
+    walk-back) instead of teleporting.
 
 ## Consequences
 
@@ -61,9 +83,17 @@ Constraints from the project:
 - (−) Two engines must stay roughly calibrated so playing is not a shortcut
   vs managing (tuning knobs in `constants.ts`; difficulty "Normal" keeps CPU
   attributes unchanged).
-- (−) Arcade results ignore the manager-mode pre-match world-state modifiers
-  (fan attendance, field quality); player form/morale/fitness DO apply via
-  attributes.
+- (~) Of the manager-mode pre-match world state, fan attendance and field
+  quality now reach the arcade match (decision 10); other modifiers do not.
+  Player form/morale/fitness apply via attributes.
+- (~) Substitutes who came on are passed with the starters to
+  `persistFixtureResult` (match fatigue/morale), mirroring manager mode's
+  final-lineup behaviour; per-minute appearance tracking does not exist in
+  either mode.
+- (~) Engine changes alter what an old input log replays to. Each session
+  stores `engineVersion` (`ARCADE_ENGINE_VERSION`); the viewer only
+  re-simulates replays recorded on the current version and otherwise falls
+  back to re-enacted goal clips. Bump the constant on any behaviour change.
 - (−) Offside not implemented (as in classic Sensible Soccer arcade modes).
 
 ## Alternatives considered

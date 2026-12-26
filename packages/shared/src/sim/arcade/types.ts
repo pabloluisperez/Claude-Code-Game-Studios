@@ -103,6 +103,8 @@ export interface ArcadeConfig {
    * the stands (visual only); `pitch` is the playing surface quality — a worn
    * pitch slows the rolling ball and causes more bad touches. Default 0.7/0.8.
    */
+  /** ARCADE_ENGINE_VERSION the session was created with (replay compatibility). */
+  readonly engineVersion?: number;
   readonly ambience?: { readonly crowd: number; readonly pitch: number; /** Mowing pattern name (visual). */ readonly mowing?: string };
 }
 
