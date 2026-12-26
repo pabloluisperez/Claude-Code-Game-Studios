@@ -294,3 +294,28 @@ describe('arcade pass preview + defensive assist', () => {
     expect(Math.hypot(carrier.x - me.x, carrier.y - me.y)).toBeLessThan(d0 - 2);
   });
 });
+
+describe('arcade short passes', () => {
+  it('test_short_keeper_pass_reaches_receiver_even_holding_the_stick', () => {
+    let reached = 0;
+    for (let i = 0; i < 10; i++) {
+      // Arrange: home keeper holding the ball, a defender 6-8 m away, opponents far.
+      const { s } = openPlay(`gkp${i}`, 50, 34);
+      const keeper = s.players.find((p) => p.side === 'home' && p.index === 0)!;
+      const def = s.players.find((p) => p.side === 'home' && p.index === 2)!;
+      keeper.x = 1.2; keeper.y = 34; keeper.vx = keeper.vy = 0;
+      def.x = 6 + (i % 3); def.y = 28 - (i % 2) * 2; def.vx = def.vy = 0;
+      s.ball.owner = null; s.ball.x = 3; s.ball.y = 34; s.ball.z = 0; s.ball.vx = -4; s.ball.vy = 0; s.ball.lastTouchSide = 'away'; s.ball.lastTouch = 'away-9';
+      for (let k = 0; k < 60 && s.restart?.kind !== 'gk_hold'; k++) stepArcade(s, 0);
+      for (let k = 0; k < 25; k++) stepArcade(s, 0);
+      // Act: tap PASS toward the defender and KEEP holding that direction.
+      const aim = INPUT.RIGHT | INPUT.UP;
+      stepArcade(s, aim | INPUT.PASS);
+      let got = false;
+      for (let k = 0; k < 120 && !got; k++) { stepArcade(s, aim); got = s.ball.owner === def.id; }
+      if (got) reached++;
+    }
+    // Assert: a short, unpressured pass practically always arrives.
+    expect(reached).toBeGreaterThanOrEqual(9);
+  });
+});

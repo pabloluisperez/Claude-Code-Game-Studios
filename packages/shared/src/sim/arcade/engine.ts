@@ -46,6 +46,7 @@ import {
   POST_RADIUS,
   RESTART_HUMAN_TIMEOUT,
   RESTART_WAIT_TICKS,
+  RECEIVE_STICK_COS,
   HUMAN_SWITCH_MARGIN,
   HUMAN_AUTO_TACKLE_BONUS,
   DEFEND_ASSIST_SPEED,
@@ -741,6 +742,13 @@ function processHuman(state: ArcadeState, mask: number, it: Intent): ArcadePlaye
     it.mx = ux;
     it.my = uy;
     it.speed = len(tx - p.x, ty - p.y) > 0.5 ? DEFEND_ASSIST_SPEED : 0;
+  }
+  // Receiving our pass: keep going for the ball unless the stick already
+  // points at it — holding the direction you passed in must not make the
+  // receiver run away from his own pass.
+  if (!owner && state.pendingPass?.side === side && state.pendingPass.receiver === p.id && it.speed > 0) {
+    const [bx, by] = norm(b.x - p.x, b.y - p.y);
+    if (it.mx * bx + it.my * by < RECEIVE_STICK_COS) it.speed = 0;
   }
   // Assist: no stick input while our pass is coming → run onto it.
   if (it.speed === 0 && !owner && state.pendingPass?.side === side) {

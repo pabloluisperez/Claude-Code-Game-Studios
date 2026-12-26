@@ -315,8 +315,12 @@ export class ArcadeRenderer {
           frame = Math.sin(t * 10 + i) > 0 ? 'celebrate0' : 'celebrate1';
         } else {
           let facing: Facing;
-          if (Math.abs(sx) > Math.abs(sy) * 0.9) { facing = 'side'; mirror = sx < 0; }
-          else facing = sy < 0 ? 'up' : 'down';
+          // 8 directions: pure side / up / down, and three-quarter diagonals.
+          const ax = Math.abs(sx);
+          const ay = Math.abs(sy);
+          if (ay < ax * 0.41) { facing = 'side'; mirror = sx < 0; }
+          else if (ax < ay * 0.41) facing = sy < 0 ? 'up' : 'down';
+          else { facing = sy < 0 ? 'uside' : 'dside'; mirror = sx < 0; }
           s.phase += speed * dt * 1.15;
           const f = speed < 0.5 ? 0 : (Math.floor(s.phase * 2) & 3) as 0 | 1 | 2 | 3;
           frame = `${facing}${f}` as FrameKey;

@@ -11,7 +11,7 @@ import type { ArcadeDifficulty } from './types.js';
  * Stored in each session's config; replays from another version are not
  * re-simulated (the viewer falls back to re-enacted goal clips).
  */
-export const ARCADE_ENGINE_VERSION = 4;
+export const ARCADE_ENGINE_VERSION = 5;
 
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
@@ -81,6 +81,10 @@ export const PASS_TAP_TICKS = 8;
 export const PASS_ERROR_WORST = 0.2;
 export const PASS_ERROR_BEST = 0.025;
 export const PASS_ASSIST_COS = 0.6; // cone ≈ ±53°
+/** Teammates closer than this are not pass targets (m). */
+export const MIN_PASS_DIST = 2.2;
+/** Receiver keeps the human's stick only if it points within ~±72° of the ball. */
+export const RECEIVE_STICK_COS = 0.3;
 /** Fallback assist cone when nobody is in the narrow one (≈ ±80°). */
 export const PASS_ASSIST_WIDE_COS = 0.17;
 /** Human passing is assisted: error multiplier vs the raw passer error. */
@@ -169,6 +173,6 @@ export interface DifficultyProfile {
 export const DIFFICULTY: Record<ArcadeDifficulty, DifficultyProfile> = {
   facil: { reactTicks: 24, errorMult: 1.8, blunder: 0.35, pressers: 1, attrBonus: -0.14 },
   normal: { reactTicks: 18, errorMult: 1.35, blunder: 0.22, pressers: 1, attrBonus: -0.07 },
-  dificil: { reactTicks: 15, errorMult: 1.2, blunder: 0.15, pressers: 1, attrBonus: -0.04 },
+  dificil: { reactTicks: 14, errorMult: 1.15, blunder: 0.13, pressers: 1, attrBonus: -0.01 },
   leyenda: { reactTicks: 9, errorMult: 0.95, blunder: 0.08, pressers: 2, attrBonus: 0.03 },
 };

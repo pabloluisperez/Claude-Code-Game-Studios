@@ -8,7 +8,7 @@
  * not cheating on speed. Attributes drive the outcomes (accuracy, tackles).
  */
 
-import { DIFFICULTY, MENTALITY_SHIFT, GK_DIVE_REACH_MAX, GK_DIVE_REACH_MIN, GK_DIVE_TICKS, PITCH_LENGTH, PITCH_WIDTH, BOX_DEPTH, SLIDE_TICKS } from './constants.js';
+import { DIFFICULTY, MENTALITY_SHIFT, MIN_PASS_DIST, GK_DIVE_REACH_MAX, GK_DIVE_REACH_MIN, GK_DIVE_TICKS, PITCH_LENGTH, PITCH_WIDTH, BOX_DEPTH, SLIDE_TICKS } from './constants.js';
 import {
   GOAL_Y,
   POST_HI,
@@ -209,7 +209,7 @@ export function bestPass(state: ArcadeState, p: ArcadePlayer, coneX = 0, coneY =
     const dx = tx - p.x;
     const dy = ty - p.y;
     const d = len(dx, dy);
-    if (d < 4 || d > 55) continue;
+    if (d < MIN_PASS_DIST || d > 55) continue;
     if (coneCos > -2) {
       const c = (dx * coneX + dy * coneY) / d;
       if (c < coneCos) continue;
@@ -230,6 +230,12 @@ export function bestPass(state: ArcadeState, p: ArcadePlayer, coneX = 0, coneY =
     if (depthOf(state, p.side, tx) > 0.78) score += 0.25;
     if (noisy) score += noise(state) * (1 - p.attrs.vision) * 0.35;
     if (coneCos > -2) score += ((dx * coneX + dy * coneY) / d) * 0.6; // prefer the aimed one
+    if (!noisy && coneCos > -2) {
+      // Human assist: the teammate you point at wins — alignment first, then
+      // the nearer one; a blocked lane or the keeper only break ties.
+      const align = (dx * coneX + dy * coneY) / d;
+      score = align * 3 - d * 0.03 + Math.min(open, 6) * 0.04 - (lane < 1.2 && !lofted ? 0.5 : 0) - (t.index === 0 ? 0.6 : 0);
+    }
     if (!best || score > best.score) best = { target: t, x: tx, y: ty, lofted, score };
   }
   return best;

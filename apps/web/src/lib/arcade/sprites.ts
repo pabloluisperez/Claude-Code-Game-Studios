@@ -8,7 +8,7 @@
  */
 import { Rectangle, Texture } from 'pixi.js';
 
-export type Facing = 'down' | 'up' | 'side';
+export type Facing = 'down' | 'up' | 'side' | 'dside' | 'uside';
 export type FrameKey = `${Facing}${0 | 1 | 2 | 3}` | 'slide' | 'lying' | 'dive' | 'celebrate0' | 'celebrate1';
 
 // Legend: h hair · s skin · P shirt · Q sleeves/trim · N back number · T shorts · k socks · b boots · g gloves
@@ -50,6 +50,39 @@ const TORSO_SIDE = [
   '...PPPP...',
   '...TTTT...',
   '...TTTT...',
+];
+// Three-quarter views (facing right, mirrored for left): diagonal running.
+const TORSO_DSIDE = [
+  '...hhhh...',
+  '..hhhhhh..',
+  '..hhssss..',
+  '..hsssss..',
+  '...ssss...',
+  '..QPPPPQ..',
+  '..QPPPPPs.',
+  '.sPPPPPPs.',
+  '..PPPPPP..',
+  '..TTTTTT..',
+  '..TTTTTT..',
+];
+const TORSO_USIDE = [
+  '...hhhh...',
+  '..hhhhhh..',
+  '..hhhhhh..',
+  '..hhhhhs..',
+  '...ssss...',
+  '..QPPPPQ..',
+  '.sQPNNPQ..',
+  '.sPPNNPP..',
+  '..PPPPPP..',
+  '..TTTTTT..',
+  '..TTTTTT..',
+];
+const LEGS_DIAG = [
+  ['...ss.ss..', '...kk.kk..', '...kk.kk..', '...bb.bbb.', '..........'],
+  ['..ss...ss.', '..kk...kk.', '.kk....kk.', '.bb.....bb', '..........'],
+  ['...ss.ss..', '...kkkk...', '...kk.kk..', '..bb..bb..', '..........'],
+  ['..ss...ss.', '..kk...kk.', '..kk...kk.', 'bb....bb..', '..........'],
 ];
 // Legs (rows 11-15). Frames: 0 stand, 1 stride A, 2 passing, 3 stride B.
 const LEGS_FRONT = [
@@ -136,7 +169,7 @@ export const FRAME_H = 18;
 export const WIDE_W = 18;
 export const WIDE_H = 10;
 
-const UPRIGHT: FrameKey[] = ['down0', 'down1', 'down2', 'down3', 'up0', 'up1', 'up2', 'up3', 'side0', 'side1', 'side2', 'side3', 'celebrate0', 'celebrate1'];
+const UPRIGHT: FrameKey[] = ['down0', 'down1', 'down2', 'down3', 'up0', 'up1', 'up2', 'up3', 'side0', 'side1', 'side2', 'side3', 'dside0', 'dside1', 'dside2', 'dside3', 'uside0', 'uside1', 'uside2', 'uside3', 'celebrate0', 'celebrate1'];
 const WIDE: FrameKey[] = ['slide', 'lying', 'dive'];
 
 function gridFor(k: FrameKey): string[] {
@@ -146,6 +179,8 @@ function gridFor(k: FrameKey): string[] {
   if (k === 'celebrate0') return CELEBRATE[0]!;
   if (k === 'celebrate1') return CELEBRATE[1]!;
   const f = Number(k.slice(-1));
+  if (k.startsWith('dside')) return [...TORSO_DSIDE, ...LEGS_DIAG[f]!];
+  if (k.startsWith('uside')) return [...TORSO_USIDE, ...LEGS_DIAG[f]!];
   if (k.startsWith('down')) return [...TORSO_DOWN, ...LEGS_FRONT[f]!];
   if (k.startsWith('up')) return [...TORSO_UP, ...LEGS_FRONT[f]!];
   return [...TORSO_SIDE, ...LEGS_SIDE[f]!];

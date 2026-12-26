@@ -63,6 +63,7 @@ export function createInput(_target: HTMLElement | Window, initialFlip = false):
 
   const has = (...c: string[]) => c.some((k) => keys.has(k));
   const DEAD = 0.35;
+  const STICK_DEAD = 0.22;
 
   return {
     mask() {
@@ -73,10 +74,15 @@ export function createInput(_target: HTMLElement | Window, initialFlip = false):
       let pass = has('KeyX', 'KeyJ', 'Space') || touch.pass;
       let shoot = has('KeyZ', 'KeyK') || touch.shoot;
       let sprint = has('ShiftLeft', 'ShiftRight', 'KeyL') || touch.sprint;
-      if (touch.dy < -DEAD) up = true;
-      if (touch.dy > DEAD) down = true;
-      if (touch.dx < -DEAD) left = true;
-      if (touch.dx > DEAD) right = true;
+      // Virtual stick: 8-way by angle (45° sectors) so a gentle diagonal push
+      // reliably gives a diagonal, not a single axis.
+      if (Math.hypot(touch.dx, touch.dy) > STICK_DEAD) {
+        const oct = Math.round(Math.atan2(touch.dy, touch.dx) / (Math.PI / 4)) & 7; // 0 = right, 2 = down
+        if (oct === 7 || oct === 0 || oct === 1) right = true;
+        if (oct === 1 || oct === 2 || oct === 3) down = true;
+        if (oct === 3 || oct === 4 || oct === 5) left = true;
+        if (oct === 5 || oct === 6 || oct === 7) up = true;
+      }
       const pad = typeof navigator !== 'undefined' && navigator.getGamepads ? Array.from(navigator.getGamepads()).find((g) => g && g.connected) : null;
       if (pad) {
         const ax = pad.axes[0] ?? 0;
