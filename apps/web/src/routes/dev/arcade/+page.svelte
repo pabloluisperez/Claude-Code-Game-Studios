@@ -46,13 +46,14 @@
 
   let difficulty = $state<ArcadeDifficulty>('normal');
   let halfMinutes = $state(2);
-  let crowd = $state(0.9);
-  let pitch = $state(0.85);
+  let crowd = $state(0.95);
+  let pitch = $state(0.95);
+  let mowing = $state('bands');
   let run = $state(0);
   let result = $state<string | null>(null);
 
   const config = $derived<ArcadeConfig>({
-    seed: `dev-arcade-${run}`, home, away, humanSide: 'home', difficulty, halfSeconds: halfMinutes * 60, ambience: { crowd, pitch },
+    seed: `dev-arcade-${run}`, home, away, humanSide: 'home', difficulty, halfSeconds: halfMinutes * 60, ambience: { crowd, pitch, mowing },
   });
 </script>
 
@@ -78,9 +79,15 @@
         <option value={0.95}>Lleno</option><option value={0.5}>Media entrada</option><option value={0.12}>Vacío</option>
       </select>
     </label>
+    <label class="flex items-center gap-1 text-sm">Corte
+      <select class="select select-bordered select-sm" bind:value={mowing} onchange={() => run++}>
+        <option value="bands">Franjas</option><option value="wide">Franjas anchas</option><option value="lengthwise">Longitudinal</option>
+        <option value="checks">Cuadros</option><option value="diagonal">Diagonal</option><option value="circles">Círculos</option>
+      </select>
+    </label>
     <label class="flex items-center gap-1 text-sm">Césped
       <select class="select select-bordered select-sm" bind:value={pitch} onchange={() => run++}>
-        <option value={0.95}>Impecable</option><option value={0.6}>Normal</option><option value={0.15}>Destrozado</option>
+        <option value={0.95}>Impecable</option><option value={0.6}>Normal</option><option value={0.35}>Castigado</option><option value={0.12}>Destrozado</option>
       </select>
     </label>
     <button type="button" class="btn btn-sm" onclick={() => { result = null; run++; }}>Reiniciar</button>

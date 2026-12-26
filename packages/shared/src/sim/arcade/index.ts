@@ -11,3 +11,4 @@ export { matchMinute, dirOf, attackGoalX, ownGoalX, GOAL_Y, POST_LO, POST_HI } f
 export { encodeInputLog, decodeInputLog, runArcade, parseArcadeCommands, resultOf, arcadeToMatchEvents, maxMatchTicks } from './replay.js';
 export { createHighlightState, findGoalHighlight, HIGHLIGHT_MAX_TICKS, type HighlightContext } from './highlight.js';
 export { hashSeed } from './math.js';
+export { positionOf, positionRating, type ArcadePosition } from './positions.js';

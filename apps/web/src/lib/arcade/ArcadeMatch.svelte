@@ -10,10 +10,10 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import {
-    createArcadeMatch, stepArcade, matchMinute, encodeInputLog, decodeInputLog, maxMatchTicks, applyArcadeCommand, MAX_SUBS,
+    createArcadeMatch, stepArcade, matchMinute, encodeInputLog, decodeInputLog, maxMatchTicks, applyArcadeCommand, MAX_SUBS, positionOf, positionRating, deriveArcadeAttrs,
     createHighlightState, HIGHLIGHT_MAX_TICKS, SHOT_CHARGE_TICKS, PASS_HOLD_TICKS_MAX,
     type ArcadeConfig, type ArcadeEvent, type ArcadeState, type ArcadeAttrs, type ArcadePlayer,
-    type HighlightContext, type ArcadeCommand, type ArcadeFormation, type ArcadeMentality,
+    type HighlightContext, type ArcadeCommand, type ArcadeFormation, type ArcadeMentality, type ArcadePosition,
   } from '@smt/shared/sim/arcade/index';
   import { createInput, type ArcadeInput } from './input';
   import { createSound } from './sound';
@@ -44,6 +44,7 @@
   const PL = 10; // floats per player in a snapshot
 
   const ROLE_ES = { GK: 'Portero', DEF: 'Defensa', MID: 'Centrocampista', FWD: 'Delantero' } as const;
+  const ROLE_SHORT: Record<string, string> = { Portero: 'POR', Defensa: 'DEF', Centrocampista: 'MED', Delantero: 'DEL' };
 
   let root: HTMLElement;
   let host: HTMLElement;
@@ -66,9 +67,12 @@
   let cmdIdx = 0;
   let pauseTab = $state<'menu' | 'subs' | 'tactics'>('menu');
   let subOut = $state<string | null>(null);
+  let subIn = $state<string | null>(null);
+  type BenchRow = { id: string; name: string; number: number; role: string; attrs: ArcadeAttrs };
   let squad = $state.raw<{
-    onPitch: { id: string; name: string; number: number; role: string; energy: number; sentOff: boolean; yellow: boolean }[];
-    bench: { id: string; name: string; number: number; role: string }[];
+    onPitch: { id: string; name: string; number: number; pos: ArcadePosition; rating: number; energy: number; sentOff: boolean; yellow: boolean }[];
+    bench: BenchRow[];
+    made: { minute: number; out: string; in: string; pos: ArcadePosition }[];
     used: number; formation: ArcadeFormation; mentality: ArcadeMentality;
   } | null>(null);
   const FORMATION_OPTS: ArcadeFormation[] = ['4-4-2', '4-3-3', '3-5-2', '5-3-2'];
@@ -79,16 +83,27 @@
   function refreshSquad(): void {
     const used = st.subs[mySide];
     const team = config[mySide];
+    const f = st.tactics[mySide].formation;
+    const names = new Map([...team.players, ...(team.bench ?? [])].map((p) => [p.id, `${p.number} ${p.name}`]));
+    const mine = st.players.filter((p) => p.side === mySide);
     squad = {
-      onPitch: st.players.filter((p) => p.side === mySide).map((p) => ({
-        id: p.id, name: p.name, number: p.number, role: ROLE_ES[p.role], energy: p.energy, sentOff: p.sentOff, yellow: p.yellow > 0,
-      })),
-      bench: (team.bench ?? []).filter((b) => !used.includes(b.id)).map((b) => ({ id: b.id, name: b.name, number: b.number, role: ROLE_ES[b.role] })),
+      onPitch: mine.map((p) => {
+        const pos = positionOf(f, p.index);
+        return { id: p.id, name: p.name, number: p.number, pos, rating: positionRating(p.attrs, pos), energy: p.energy, sentOff: p.sentOff, yellow: p.yellow > 0 };
+      }),
+      bench: (team.bench ?? []).filter((b) => !used.includes(b.id)).map((b) => ({ id: b.id, name: b.name, number: b.number, role: ROLE_ES[b.role], attrs: deriveArcadeAttrs(b) })),
+      made: st.events.filter((e) => e.type === 'substitution' && e.side === mySide).map((e) => {
+        const slot = mine.find((p) => p.id === e.playerId);
+        return { minute: e.minute, out: names.get(e.assistId ?? '') ?? '?', in: names.get(e.playerId ?? '') ?? '?', pos: slot ? positionOf(f, slot.index) : 'MC' };
+      }),
       used: used.length,
-      formation: st.tactics[mySide].formation,
+      formation: f,
       mentality: st.tactics[mySide].mentality,
     };
   }
+
+  const outRow = $derived(squad?.onPitch.find((p) => p.id === subOut) ?? null);
+  const inRow = $derived(squad?.bench.find((b) => b.id === subIn) ?? null);
 
   function issue(cmd: { kind: 'sub'; outId: string; inId: string } | { kind: 'formation'; formation: ArcadeFormation } | { kind: 'mentality'; mentality: ArcadeMentality }): void {
     const c = { ...cmd, tick: st.tick, side: mySide } as ArcadeCommand;
@@ -97,10 +112,11 @@
       if (c.kind === 'sub') { say('info', 'Cambio', '', 1500); updateHud(); }
     }
     subOut = null;
+    subIn = null;
     refreshSquad();
   }
 
-  function openTab(t: 'subs' | 'tactics'): void { refreshSquad(); subOut = null; pauseTab = t; }
+  function openTab(t: 'subs' | 'tactics'): void { refreshSquad(); subOut = null; subIn = null; pauseTab = t; }
   let thumb = $state({ x: 0, y: 0 });
 
   let st: ArcadeState;
@@ -397,7 +413,7 @@
     void (async () => {
       const { ArcadeRenderer, viewFlipFor } = await import('./renderer');
       if (disposed) return;
-      const r = new ArcadeRenderer(viewFlipFor(mode === 'play' ? config.humanSide : null), config.ambience);
+      const r = new ArcadeRenderer(viewFlipFor(mode === 'play' ? config.humanSide : null), config.ambience, config.home.clubId);
       await r.init(host);
       if (disposed) { r.destroy(); return; }
       renderer = r;
@@ -559,7 +575,7 @@
 
     {#if paused}
       <div class="absolute inset-0 flex items-center justify-center overflow-y-auto bg-black/80 p-3">
-        <div class="w-full max-w-md">
+        <div class="w-full {pauseTab === 'subs' ? 'max-w-3xl' : 'max-w-md'}">
           {#if pauseTab === 'menu'}
             <div class="flex flex-col items-center gap-3">
               <h2 class="text-3xl font-extrabold">Pausa</h2>
@@ -571,41 +587,71 @@
               {#if onExit}<button type="button" class="btn btn-ghost btn-sm" onclick={() => onExit?.()}>Salir</button>{/if}
             </div>
           {:else if pauseTab === 'subs' && squad}
-            <div class="rounded-xl bg-base-300/90 p-3 text-sm">
+            <div class="rounded-xl bg-base-300/95 p-3 text-sm">
               <div class="mb-2 flex items-center justify-between">
-                <h2 class="text-lg font-bold">Cambios <span class="text-white/60">{squad.used}/{MAX_SUBS}</span></h2>
+                <h2 class="text-lg font-bold">Cambios <span class="text-white/60">{squad.used}/{MAX_SUBS}</span> <span class="ml-1 text-xs font-normal text-white/50">{squad.formation}</span></h2>
                 <button type="button" class="btn btn-ghost btn-xs" onclick={() => (pauseTab = 'menu')}>← Volver</button>
               </div>
-              <p class="mb-2 text-xs text-white/60">{subOut ? 'Elige quién entra.' : 'Elige quién sale.'}</p>
+              <!-- Pending change: who goes off for whom, and how each rates in that position -->
+              <div class="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-black/40 px-3 py-2" aria-live="polite">
+                <div class="min-w-0">
+                  <span class="text-red-400">▼ Sale</span>
+                  {#if outRow}<b class="ml-1">{outRow.number} {outRow.name}</b> <span class="text-white/60">· {outRow.pos} {outRow.rating}</span>{:else}<span class="ml-1 text-white/50">elige en el campo</span>{/if}
+                </div>
+                <div class="min-w-0">
+                  <span class="text-lime-400">▲ Entra</span>
+                  {#if inRow && outRow}<b class="ml-1">{inRow.number} {inRow.name}</b> <span class="text-white/60">· {outRow.pos} {positionRating(inRow.attrs, outRow.pos)}</span>{:else}<span class="ml-1 text-white/50">elige en el banquillo</span>{/if}
+                </div>
+                <button type="button" class="btn btn-warning btn-sm ml-auto" disabled={!outRow || !inRow}
+                  onclick={() => subOut && subIn && issue({ kind: 'sub', outId: subOut, inId: subIn })}>Confirmar cambio</button>
+              </div>
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <ul class="flex flex-col gap-1" aria-label="En el campo">
                   {#each squad.onPitch as p (p.id)}
                     <li>
                       <button type="button" disabled={p.sentOff || squad.used >= MAX_SUBS || squad.bench.length === 0}
-                        class="flex w-full items-center gap-2 rounded px-2 py-1 text-left {subOut === p.id ? 'bg-yellow-400 text-black' : 'bg-white/10 hover:bg-white/20'} disabled:opacity-40"
-                        aria-pressed={subOut === p.id} onclick={() => (subOut = subOut === p.id ? null : p.id)}>
+                        class="flex w-full items-center gap-2 rounded px-2 py-1 text-left {subOut === p.id ? 'bg-red-500/80' : 'bg-white/10 hover:bg-white/20'} disabled:opacity-40"
+                        aria-pressed={subOut === p.id} onclick={() => { subOut = subOut === p.id ? null : p.id; }}>
+                        <span class="w-9 rounded bg-black/40 text-center font-mono text-[10px]">{p.pos}</span>
                         <span class="w-5 font-mono text-xs">{p.number}</span>
                         <span class="flex-1 truncate">{p.name}{p.yellow ? ' 🟨' : ''}{p.sentOff ? ' 🟥' : ''}</span>
-                        <span class="h-1.5 w-10 rounded bg-white/20" title="Energía"><span class="block h-full rounded {p.energy < 0.35 ? 'bg-red-500' : 'bg-lime-400'}" style="width:{pct(p.energy)}"></span></span>
+                        <span class="w-6 text-right font-mono font-bold">{p.rating}</span>
+                        <span class="h-1.5 w-10 rounded bg-white/20" title="Energía"><span class="block h-full rounded {p.energy < 0.35 ? 'bg-red-500' : p.energy < 0.6 ? 'bg-yellow-400' : 'bg-lime-400'}" style="width:{pct(p.energy)}"></span></span>
                       </button>
                     </li>
                   {/each}
                 </ul>
-                <ul class="flex flex-col gap-1" aria-label="Banquillo">
-                  {#each squad.bench as b (b.id)}
-                    <li>
-                      <button type="button" disabled={!subOut} class="flex w-full items-center gap-2 rounded bg-white/10 px-2 py-1 text-left hover:bg-white/20 disabled:opacity-40"
-                        onclick={() => subOut && issue({ kind: 'sub', outId: subOut, inId: b.id })}>
-                        <span class="w-5 font-mono text-xs">{b.number}</span>
-                        <span class="flex-1 truncate">{b.name}</span>
-                        <span class="text-[10px] uppercase text-white/50">{b.role.slice(0, 3)}</span>
-                      </button>
-                    </li>
-                  {:else}
-                    <li class="text-xs text-white/50">No quedan suplentes.</li>
-                  {/each}
-                </ul>
+                <div>
+                  <ul class="flex flex-col gap-1" aria-label="Banquillo">
+                    {#each squad.bench as b (b.id)}
+                      {@const r = outRow ? positionRating(b.attrs, outRow.pos) : null}
+                      <li>
+                        <button type="button" disabled={!outRow}
+                          class="flex w-full items-center gap-2 rounded px-2 py-1 text-left {subIn === b.id ? 'bg-lime-600/80' : 'bg-white/10 hover:bg-white/20'} disabled:opacity-40"
+                          aria-pressed={subIn === b.id} onclick={() => { subIn = subIn === b.id ? null : b.id; }}>
+                          <span class="w-9 text-center text-[10px] uppercase text-white/60">{ROLE_SHORT[b.role] ?? b.role}</span>
+                          <span class="w-5 font-mono text-xs">{b.number}</span>
+                          <span class="flex-1 truncate">{b.name}</span>
+                          {#if r !== null && outRow}
+                            <span class="w-6 text-right font-mono font-bold {r > outRow.rating ? 'text-lime-400' : r < outRow.rating - 4 ? 'text-red-400' : ''}">{r}</span>
+                          {/if}
+                        </button>
+                      </li>
+                    {:else}
+                      <li class="text-xs text-white/50">No quedan suplentes.</li>
+                    {/each}
+                  </ul>
+                  {#if squad.made.length}
+                    <div class="mt-3 text-xs text-white/70">
+                      <div class="mb-1 font-semibold text-white/50">Cambios hechos</div>
+                      {#each squad.made as m, i (i)}
+                        <div class="truncate">{m.minute}' · <span class="text-red-400">▼</span> {m.out} <span class="text-lime-400">▲</span> {m.in} <span class="text-white/50">({m.pos})</span></div>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
               </div>
+              <p class="mt-2 text-[11px] text-white/50">El número es la valoración (0-99) en esa posición; el suplente se valora en la posición del que sale.</p>
             </div>
           {:else if pauseTab === 'tactics' && squad}
             <div class="rounded-xl bg-base-300/90 p-3 text-sm">

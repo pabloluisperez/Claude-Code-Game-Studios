@@ -227,3 +227,19 @@ describe('arcade stadium conditions', () => {
     expect(roll(0.1)).toBeLessThan(roll(1) - 1);
   });
 });
+
+describe('arcade positions', () => {
+  it('test_formation_slots_map_to_positions', async () => {
+    const { positionOf } = await import('../../src/sim/arcade/index.js');
+    expect(Array.from({ length: 11 }, (_, i) => positionOf('4-4-2', i))).toEqual(['POR', 'LI', 'DFC', 'DFC', 'LD', 'MI', 'MC', 'MC', 'MD', 'DC', 'DC']);
+    expect(positionOf('4-3-3', 8)).toBe('EI');
+  });
+
+  it('test_position_rating_rewards_the_right_attributes', async () => {
+    const { positionRating, deriveArcadeAttrs } = await import('../../src/sim/arcade/index.js');
+    const striker = deriveArcadeAttrs(makePlayer('st', 'FWD', 60, { finishing: 90, tackling: 20, reflexes: 10, handling: 10 }));
+    const keeper = deriveArcadeAttrs(makePlayer('gk', 'GK', 60, { reflexes: 90, handling: 88, finishing: 10 }));
+    expect(positionRating(striker, 'DC')).toBeGreaterThan(positionRating(striker, 'DFC'));
+    expect(positionRating(keeper, 'POR')).toBeGreaterThan(positionRating(striker, 'POR') + 20);
+  });
+});
