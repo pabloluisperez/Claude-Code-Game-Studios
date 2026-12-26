@@ -1,0 +1,75 @@
+# Total Soccer Manager on docker-lab (CT 130). Public URL via traefik (CT 125):
+# https://soccer.traefik.localdomain  (deploy/docker-lab/traefik-soccer.yaml)
+# Secrets in .env next to this file (POSTGRES_PASSWORD), never in git.
+name: soccer-manager
+
+x-app: &app
+  image: tsm:latest
+  pull_policy: never
+  restart: unless-stopped
+  environment: &env
+    NODE_ENV: production
+    DATABASE_URL: postgres://smt:${POSTGRES_PASSWORD}@postgres:5432/smt
+    REDIS_URL: redis://redis:6379
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: smt
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: smt
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U smt -d smt']
+      interval: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes: [redisdata:/data]
+
+  migrate:
+    <<: *app
+    restart: 'no'
+    working_dir: /app/packages/db
+    command: ['npx', 'drizzle-kit', 'migrate']
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *app
+    working_dir: /app/apps/api
+    command: ['npx', 'tsx', 'src/server.ts']
+    environment:
+      <<: *env
+      PORT: '3001'
+      CORS_ORIGIN: https://soccer.traefik.localdomain
+    ports: ['3101:3001']
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_started }
+
+  web:
+    <<: *app
+    working_dir: /app/apps/web
+    command: ['node', 'dist/index.js']
+    environment:
+      <<: *env
+      PORT: '3000'
+      ORIGIN: https://soccer.traefik.localdomain
+      API_INTERNAL_URL: http://api:3001
+    ports: ['3100:3000']
+    depends_on: [api]
+
+  bots:
+    <<: *app
+    working_dir: /app/apps/web
+    command: ['npx', 'tsx', 'scripts/bots.ts', 'run', '15']
+    depends_on: [api]
+
+volumes:
+  pgdata:
+  redisdata:

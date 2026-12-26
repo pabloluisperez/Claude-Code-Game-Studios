@@ -1,5 +1,6 @@
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
 import { cors } from 'hono/cors';
 import { logger as pinoLogger } from './lib/logger.js';
 import { captureException, initObservability } from './lib/observability.js';
@@ -23,18 +24,20 @@ import { createScoutingMarketRoutes } from './modules/scouting-market/routes.js'
 const app = new Hono()
   .use(
     cors({
-      origin: 'http://localhost:5173',
+      origin: (process.env['CORS_ORIGIN'] ?? 'http://localhost:5173').split(','),
       credentials: true
     })
   )
   // Story 14-7: unhandled errors propagate to Sentry via the wrapper. Hono's
   // .onError fires for HTTPException + uncaught throws inside handlers.
   .onError((err, c) => {
+    // HTTPException (401/403/404…) is an expected response, not a crash. Its
+    // `name` is 'Error', so the old name check turned every 401 into a 500.
+    if (err instanceof HTTPException) return err.getResponse();
     captureException(err, {
       path: c.req.path,
       method: c.req.method,
     });
-    if (err.name === 'HTTPException') throw err;
     return c.json({ error: 'Internal server error' }, 500);
   })
   .route('/auth', authRoutes)

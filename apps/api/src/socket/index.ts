@@ -23,7 +23,8 @@ export function createSocketServer(httpServer: HttpServer | Http2Server) {
   const io = new Server<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>(
     httpServer,
     {
-      cors: { origin: 'http://localhost:5173', credentials: true }
+      // Behind traefik the browser is same-origin; CORS_ORIGIN (comma list) only matters cross-origin.
+      cors: { origin: (process.env['CORS_ORIGIN'] ?? 'http://localhost:5173').split(','), credentials: true }
     }
   );
 
