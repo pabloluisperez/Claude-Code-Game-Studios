@@ -243,3 +243,24 @@ describe('arcade positions', () => {
     expect(positionRating(keeper, 'POR')).toBeGreaterThan(positionRating(striker, 'POR') + 20);
   });
 });
+
+describe('arcade keeper distribution', () => {
+  it('test_human_keeper_distributes_after_a_catch', () => {
+    // Arrange: a slow away shot straight at the home keeper (home defends x = 0 in half 1).
+    const { s } = openPlay('gkhold', 50, 34);
+    const keeper = s.players.find((p) => p.side === 'home' && p.index === 0)!;
+    keeper.x = 1.2; keeper.y = 34; keeper.vx = keeper.vy = 0;
+    s.ball.owner = null; s.ball.x = 3; s.ball.y = 34; s.ball.z = 0; s.ball.vx = -4; s.ball.vy = 0; s.ball.lastTouchSide = 'away'; s.ball.lastTouch = 'away-9';
+    for (let k = 0; k < 60 && s.restart?.kind !== 'gk_hold'; k++) stepArcade(s, 0);
+    expect(s.restart?.kind).toBe('gk_hold');
+    expect(s.controlledId).toBe(keeper.id);
+    // The CPU does not distribute for us once the hold wait expires.
+    for (let k = 0; k < 90; k++) stepArcade(s, 0);
+    expect(s.restart?.kind).toBe('gk_hold');
+    // Act: tap PASS → short throw along the ground.
+    stepArcade(s, INPUT.RIGHT | INPUT.PASS);
+    stepArcade(s, INPUT.RIGHT);
+    expect(s.restart).toBeNull();
+    expect(s.ball.vz).toBeLessThan(1.5);
+  });
+});

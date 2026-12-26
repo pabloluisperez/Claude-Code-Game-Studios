@@ -11,7 +11,7 @@ import type { ArcadeDifficulty } from './types.js';
  * Stored in each session's config; replays from another version are not
  * re-simulated (the viewer falls back to re-enacted goal clips).
  */
-export const ARCADE_ENGINE_VERSION = 2;
+export const ARCADE_ENGINE_VERSION = 3;
 
 export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;

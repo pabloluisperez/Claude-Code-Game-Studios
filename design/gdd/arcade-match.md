@@ -59,7 +59,9 @@ punish lazy play.
   holding Pasar = first-time pass.
 - **Auto-switch**: control follows your pass to the receiver; on defence it
   switches to a clearly closer player (throttled).
-- **Keepers** are always CPU-controlled (positioning, reaction, dives, rushes).
+- **Keepers** are CPU-controlled in open play (positioning, reaction, dives,
+  rushes); the human distributes: goal kicks and after a catch (tap = short
+  pass/throw to feet, hold = long ball).
 - **Restarts**: kick-off, throw-in, corner, goal kick, free kick, penalty
   (foul inside the box), keeper distribution. No teleports: the ball rolls
   back to the spot, the taker runs onto it, and after a goal both teams walk

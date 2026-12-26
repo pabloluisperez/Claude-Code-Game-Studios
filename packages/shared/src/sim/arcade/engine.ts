@@ -234,7 +234,8 @@ function startRestart(state: ArcadeState, kind: RestartKind, side: ArcadeSide, x
   taker.actionTicks = 0;
   const isHumanTaker = humanTakes(state, kind, side, taker);
   if (isHumanTaker) state.controlledId = taker.id;
-  const wait = kind === 'gk_hold' ? GK_HOLD_TICKS : kind === 'penalty' ? 90 : kind === 'kickoff' ? 30 : RESTART_WAIT_TICKS;
+  // A human keeper may release quickly; the CPU keeper holds a moment.
+  const wait = kind === 'gk_hold' ? (isHumanTaker ? 20 : GK_HOLD_TICKS) : kind === 'penalty' ? 90 : kind === 'kickoff' ? 30 : RESTART_WAIT_TICKS;
   state.restart = { kind, side, takerId: taker.id, x: sx, y: sy, wait, timeout: RESTART_HUMAN_TIMEOUT, setup: true, setupTicks: 0, targets: null };
   if (instant) {
     b.x = sx;
@@ -271,9 +272,9 @@ function startRestart(state: ArcadeState, kind: RestartKind, side: ArcadeSide, x
   if (kind === 'corner') state.stats[side].corners++;
 }
 
-/** Restarts the human takes: everything an outfielder takes, plus goal kicks. */
+/** Restarts the human takes: everything an outfielder takes, plus goal kicks and keeper distribution. */
 function humanTakes(state: ArcadeState, kind: RestartKind, side: ArcadeSide, taker: ArcadePlayer): boolean {
-  return state.config.humanSide === side && (taker.index !== 0 || kind === 'goal_kick');
+  return state.config.humanSide === side && (taker.index !== 0 || kind === 'goal_kick' || kind === 'gk_hold');
 }
 
 /** Where the taker stands for a restart at the spot (behind the ball, facing play). */
@@ -495,7 +496,7 @@ function humanPass(state: ArcadeState, p: ArcadePlayer, mask: number, hold: numb
   if (tap) {
     if (opt) passTo(state, p, opt.x, opt.y, opt.lofted && restart !== 'throw_in', 1, receiver);
     else passTo(state, p, p.x + cx * 14, p.y + cy * 14, false);
-  } else if (restart === 'goal_kick') {
+  } else if (restart === 'goal_kick' || restart === 'gk_hold') {
     if (opt) passTo(state, p, opt.x, opt.y, true, lerp(0.9, 1.15, power), receiver);
     else passTo(state, p, p.x + cx * (30 + 20 * power), p.y + cy * (30 + 20 * power), true);
   } else {
@@ -575,7 +576,7 @@ function processHuman(state: ArcadeState, mask: number, it: Intent): ArcadePlaye
   const released = (bit: number) => (mask & bit) === 0 && (prev & bit) !== 0;
 
   let p = playerById(state, state.controlledId);
-  const keeperTaking = !!p && state.restart?.takerId === p.id && state.restart.kind === 'goal_kick';
+  const keeperTaking = !!p && state.restart?.takerId === p.id && (state.restart.kind === 'goal_kick' || state.restart.kind === 'gk_hold');
   if (!p || p.sentOff || p.side !== side || (p.index === 0 && !keeperTaking)) {
     p = pickControlled(state, side, null);
     state.controlledId = p?.id ?? null;
