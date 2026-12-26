@@ -23,6 +23,7 @@ import {
   DIFFICULTY,
   DOWN_TICKS,
   DRIBBLE_OFFSET,
+  DRIBBLE_BALL_EASE,
   DT,
   ENERGY_DRAIN_RUN,
   ENERGY_DRAIN_SPRINT,
@@ -45,7 +46,19 @@ import {
   POST_RADIUS,
   RESTART_HUMAN_TIMEOUT,
   RESTART_WAIT_TICKS,
-  SHOT_AIM_ASSIST,
+  HUMAN_POKE_REACH,
+  HUMAN_POKE_BASE,
+  HUMAN_POKE_MISS_TICKS,
+  RESTART_BALL_RETURN_SPEED,
+  RESTART_SETUP_MAX_TICKS,
+  SHOT_POST_INSET_BEST,
+  SHOT_TAP_POWER,
+  GK_BEAT_SPEED,
+  GK_BEAT_PER_MS,
+  GK_BEAT_REFLEX,
+  GK_BEAT_DIVE,
+  SHOT_POST_INSET_WORST,
+  GOAL_WIDTH,
   SHOT_CHARGE_TICKS,
   SIX_DEPTH,
   SLIDE_REACH,
@@ -66,7 +79,7 @@ import { bestPass, buildTeamCtx, cpuIntent, cpuShoot, cpuTakeRestart, reactTicks
 import { deriveArcadeAttrs } from './attributes.js';
 import { FORMATIONS } from './formations.js';
 import { clamp, hashSeed, len, lerp, norm } from './math.js';
-import { INPUT, type ArcadeConfig, type ArcadePlayer, type ArcadeSide, type ArcadeState, type ArcadeStats, type RestartKind } from './types.js';
+import { INPUT, type ArcadeConfig, type ArcadePlayer, type ArcadeRestart, type ArcadeSide, type ArcadeState, type ArcadeStats, type RestartKind } from './types.js';
 
 const emptyStats = (): ArcadeStats => ({
   shots: 0,
@@ -157,57 +170,61 @@ export function createArcadeMatch(config: ArcadeConfig): ArcadeState {
     attackingSide: 'home',
     pendingPass: null,
   };
-  setupKickoff(state, 'home');
+  setupKickoff(state, 'home', true);
   emit(state, { type: 'kickoff', side: 'home', playerId: null });
   return state;
 }
 
 // ── Restarts ─────────────────────────────────────────────────────────────────
 
-function setupKickoff(state: ArcadeState, side: ArcadeSide): void {
+function setupKickoff(state: ArcadeState, side: ArcadeSide, instant = false): void {
+  const targets: number[] = [];
   for (const p of state.players) {
-    if (p.sentOff) continue;
     const team = p.side === 'home' ? state.config.home : state.config.away;
     const slot = FORMATIONS[team.formation][p.index] ?? FORMATIONS[team.formation][1]!;
     const depth = Math.min(slot.def[0] * 1.05, 0.46);
     const [x, y] = toWorld(state, p.side, depth, slot.def[1]);
-    p.x = x;
-    p.y = y;
-    p.vx = p.vy = 0;
+    targets.push(x, y);
+    if (p.sentOff) continue;
     p.action = 'run';
     p.actionTicks = 0;
-    p.fx = dirOf(state, p.side);
-    p.fy = 0;
+    if (instant) {
+      p.x = x;
+      p.y = y;
+      p.vx = p.vy = 0;
+      p.fx = dirOf(state, p.side);
+      p.fy = 0;
+    }
   }
-  // Taker: the most advanced forward of the kicking side.
+  // Taker: the most advanced forward of the kicking side (by formation slot).
   const mates = state.players.filter((p) => p.side === side && !p.sentOff && p.index !== 0);
-  const taker = mates.reduce((a, b) => (depthOf(state, side, b.x) > depthOf(state, side, a.x) ? b : a));
-  startRestart(state, 'kickoff', side, PITCH_LENGTH / 2, PITCH_WIDTH / 2, taker);
+  const tx = (p: ArcadePlayer) => depthOf(state, side, targets[p.index * 2 + (p.side === 'home' ? 0 : 22)]!);
+  const taker = mates.reduce((a, b) => (tx(b) > tx(a) ? b : a));
+  startRestart(state, 'kickoff', side, PITCH_LENGTH / 2, PITCH_WIDTH / 2, taker, instant);
+  if (!instant && state.restart) state.restart.targets = targets;
 }
 
-function startRestart(state: ArcadeState, kind: RestartKind, side: ArcadeSide, x: number, y: number, taker: ArcadePlayer): void {
+function startRestart(state: ArcadeState, kind: RestartKind, side: ArcadeSide, x: number, y: number, taker: ArcadePlayer, instant = kind === 'gk_hold' || kind === 'penalty'): void {
   const b = state.ball;
-  b.x = clamp(x, 0, PITCH_LENGTH);
-  b.y = clamp(y, 0, PITCH_WIDTH);
+  const sx = clamp(x, 0, PITCH_LENGTH);
+  const sy = clamp(y, 0, PITCH_WIDTH);
   b.z = 0;
   b.vx = b.vy = b.vz = 0;
-  b.owner = taker.id;
+  b.owner = null;
   b.aftertouchTicks = 0;
   b.shotBy = null;
   b.humanKick = false;
-  const dir = dirOf(state, side);
-  const [ux, uy] = kind === 'throw_in' ? [0, b.y < 1 ? 1 : -1] : norm(attackGoalX(state, side) - b.x, GOAL_Y - b.y);
-  taker.x = b.x - (kind === 'throw_in' ? 0 : ux * 0.6);
-  taker.y = b.y - (kind === 'throw_in' ? uy * 0.3 : uy * 0.6);
-  taker.vx = taker.vy = 0;
-  taker.fx = kind === 'kickoff' ? dir : ux;
-  taker.fy = kind === 'kickoff' ? 0 : uy;
   taker.action = 'run';
   taker.actionTicks = 0;
-  const isHumanTaker = state.config.humanSide === side && taker.index !== 0;
+  const isHumanTaker = humanTakes(state, kind, side, taker);
   if (isHumanTaker) state.controlledId = taker.id;
-  const wait = kind === 'gk_hold' ? GK_HOLD_TICKS : kind === 'penalty' ? 90 : kind === 'kickoff' ? 60 : RESTART_WAIT_TICKS;
-  state.restart = { kind, side, takerId: taker.id, x: b.x, y: b.y, wait, timeout: RESTART_HUMAN_TIMEOUT };
+  const wait = kind === 'gk_hold' ? GK_HOLD_TICKS : kind === 'penalty' ? 90 : kind === 'kickoff' ? 30 : RESTART_WAIT_TICKS;
+  state.restart = { kind, side, takerId: taker.id, x: sx, y: sy, wait, timeout: RESTART_HUMAN_TIMEOUT, setup: true, setupTicks: 0, targets: null };
+  if (instant) {
+    b.x = sx;
+    b.y = sy;
+    finishSetup(state, taker);
+  }
   state.phase = 'restart';
   state.phaseTicks = 0;
   state.passHold = 0;
@@ -216,6 +233,7 @@ function startRestart(state: ArcadeState, kind: RestartKind, side: ArcadeSide, x
   state.pendingPass = null;
   if (kind === 'penalty') {
     // Everyone except taker + defending keeper leaves the box.
+    const dir = dirOf(state, side);
     const gx = attackGoalX(state, side);
     for (const p of state.players) {
       if (p.sentOff || p === taker) continue;
@@ -235,6 +253,97 @@ function startRestart(state: ArcadeState, kind: RestartKind, side: ArcadeSide, x
     emit(state, { type: kind, side, playerId: taker.id, x: b.x, y: b.y });
   }
   if (kind === 'corner') state.stats[side].corners++;
+}
+
+/** Restarts the human takes: everything an outfielder takes, plus goal kicks. */
+function humanTakes(state: ArcadeState, kind: RestartKind, side: ArcadeSide, taker: ArcadePlayer): boolean {
+  return state.config.humanSide === side && (taker.index !== 0 || kind === 'goal_kick');
+}
+
+/** Where the taker stands for a restart at the spot (behind the ball, facing play). */
+function takerSpot(state: ArcadeState, r: ArcadeRestart): [number, number, number, number] {
+  if (r.kind === 'kickoff') return [r.x - dirOf(state, r.side) * 0.6, r.y, dirOf(state, r.side), 0];
+  if (r.kind === 'throw_in') {
+    const uy = r.y < 1 ? 1 : -1;
+    return [r.x, r.y - uy * 0.3, 0, uy];
+  }
+  const [ux, uy] = norm(attackGoalX(state, r.side) - r.x, GOAL_Y - r.y);
+  return [r.x - ux * 0.6, r.y - uy * 0.6, ux, uy];
+}
+
+/** Walk-in finished: taker on the ball, restart countdown starts. */
+function finishSetup(state: ArcadeState, taker: ArcadePlayer): void {
+  const r = state.restart!;
+  const b = state.ball;
+  const [tx, ty, fx, fy] = takerSpot(state, r);
+  taker.x = tx;
+  taker.y = ty;
+  taker.vx = taker.vy = 0;
+  taker.fx = fx;
+  taker.fy = fy;
+  b.x = r.x;
+  b.y = r.y;
+  b.z = b.vx = b.vy = b.vz = 0;
+  b.owner = taker.id;
+  if (r.targets) {
+    // Stragglers still far away after the walk-back limit are placed.
+    for (const p of state.players) {
+      if (p.sentOff || p === taker) continue;
+      const x = r.targets[p.index * 2 + (p.side === 'home' ? 0 : 22)]!;
+      const y = r.targets[p.index * 2 + 1 + (p.side === 'home' ? 0 : 22)]!;
+      if (len(p.x - x, p.y - y) > 1.5) {
+        p.x = x;
+        p.y = y;
+      }
+      p.vx = p.vy = 0;
+      p.fx = dirOf(state, p.side);
+      p.fy = 0;
+    }
+  }
+  r.setup = false;
+}
+
+/**
+ * Walk-in tick: the ball rolls back to the spot (ball-boy), the taker jogs
+ * onto it and, on kick-offs, everyone heads back to position. Overrides the
+ * intents of the players involved.
+ */
+function stepSetup(state: ArcadeState, intents: Intent[]): void {
+  const r = state.restart!;
+  const b = state.ball;
+  r.setupTicks++;
+  const bd = len(r.x - b.x, r.y - b.y);
+  const step = RESTART_BALL_RETURN_SPEED * DT;
+  if (bd <= step) {
+    b.x = r.x;
+    b.y = r.y;
+  } else {
+    b.x += ((r.x - b.x) / bd) * step;
+    b.y += ((r.y - b.y) / bd) * step;
+  }
+  b.z = Math.max(0, b.z - 0.1);
+  b.vx = b.vy = b.vz = 0;
+  const go = (p: ArcadePlayer, it: Intent, x: number, y: number): number => {
+    const d = len(x - p.x, y - p.y);
+    const [ux, uy] = norm(x - p.x, y - p.y);
+    it.mx = ux;
+    it.my = uy;
+    it.speed = clamp(d / 2.5, 0, 1);
+    it.sprint = d > 6;
+    return d;
+  };
+  const taker = playerById(state, r.takerId)!;
+  const [tx, ty] = takerSpot(state, r);
+  let done = go(taker, intents[state.players.indexOf(taker)]!, tx, ty) < 0.35 && bd < 0.05;
+  if (r.targets) {
+    for (let i = 0; i < state.players.length; i++) {
+      const p = state.players[i]!;
+      if (p.sentOff || p === taker) continue;
+      const off = p.index * 2 + (p.side === 'home' ? 0 : 22);
+      if (go(p, intents[i]!, r.targets[off]!, r.targets[off + 1]!) > 1.5) done = false;
+    }
+  }
+  if (done || r.setupTicks >= RESTART_SETUP_MAX_TICKS) finishSetup(state, taker);
 }
 
 /** Restart taken: back to open play. */
@@ -378,12 +487,18 @@ function humanShoot(state: ArcadeState, p: ArcadePlayer, mask: number, power: nu
   const gx = attackGoalX(state, p.side);
   const toGoalX = gx - p.x;
   const [gux, guy] = norm(toGoalX, GOAL_Y - p.y);
-  if (dx * gux + dy * guy > 0.25 && Math.abs(dx) > 0.05) {
-    // Aim assist: extend the stick line to the goal line, blend toward centre.
-    const t = toGoalX / dx;
-    const extY = t > 0 ? p.y + dy * t : GOAL_Y;
-    const ty = clamp(lerp(extY, GOAL_Y, SHOT_AIM_ASSIST * (1 - 0.4 * p.attrs.shooting)), POST_LO - 2.5, POST_HI + 2.5);
-    shootAt(state, p, gx, ty, power);
+  if (dx * gux + dy * guy > 0.25) {
+    // Aim assist picks a corner: stick lateral → that post, straight → open side.
+    // Better finishers aim tighter to the post (harder to save, same error cone).
+    let side = Math.sign(dy);
+    if (Math.abs(dy) <= 0.3) {
+      // No lateral input: open side of the keeper (far post if he's centred).
+      const gk = state.players.find((q) => q.side !== p.side && q.index === 0 && !q.sentOff);
+      const gap = gk ? gk.y - GOAL_Y : 0;
+      side = Math.abs(gap) > 0.4 ? -Math.sign(gap) : p.y < GOAL_Y ? 1 : -1;
+    }
+    const inset = lerp(SHOT_POST_INSET_WORST, SHOT_POST_INSET_BEST, p.attrs.shooting);
+    shootAt(state, p, gx, GOAL_Y + side * (GOAL_WIDTH / 2 - inset), power);
   } else {
     shootAt(state, p, p.x + dx * 30, p.y + dy * 30, power);
   }
@@ -404,7 +519,8 @@ function processHuman(state: ArcadeState, mask: number, it: Intent): ArcadePlaye
   const released = (bit: number) => (mask & bit) === 0 && (prev & bit) !== 0;
 
   let p = playerById(state, state.controlledId);
-  if (!p || p.sentOff || p.side !== side || p.index === 0) {
+  const keeperTaking = !!p && state.restart?.takerId === p.id && state.restart.kind === 'goal_kick';
+  if (!p || p.sentOff || p.side !== side || (p.index === 0 && !keeperTaking)) {
     p = pickControlled(state, side, null);
     state.controlledId = p?.id ?? null;
   }
@@ -449,6 +565,7 @@ function processHuman(state: ArcadeState, mask: number, it: Intent): ArcadePlaye
   // Restart taken by the human.
   const r = state.restart;
   if (r && r.takerId === p.id) {
+    if (r.setup) return p; // walking onto the ball
     it.speed = 0;
     if (dx !== 0 || dy !== 0) {
       p.fx = dx;
@@ -463,11 +580,13 @@ function processHuman(state: ArcadeState, mask: number, it: Intent): ArcadePlaye
     const passGo = released(INPUT.PASS) || state.passHold >= PASS_HOLD_TICKS_MAX;
     const shootGo = r.kind !== 'throw_in' && (released(INPUT.SHOOT) || state.shootHold >= SHOT_CHARGE_TICKS);
     if (passGo && state.passHold > 0) {
-      const hold = r.kind === 'throw_in' ? Math.min(state.passHold, PASS_TAP_TICKS + 6) : state.passHold;
+      // Throw-ins are short; goal kicks always go long (a tapped short one is a gift).
+      const hold = r.kind === 'throw_in' ? Math.min(state.passHold, PASS_TAP_TICKS + 6)
+        : r.kind === 'goal_kick' ? Math.max(state.passHold, PASS_TAP_TICKS + 12) : state.passHold;
       humanPass(state, p, mask, hold);
       endRestart(state);
     } else if (shootGo && state.shootHold > 0) {
-      humanShoot(state, p, mask, clamp(state.shootHold / SHOT_CHARGE_TICKS, 0.3, 1));
+      humanShoot(state, p, mask, lerp(SHOT_TAP_POWER, 1, clamp(state.shootHold / SHOT_CHARGE_TICKS, 0, 1)));
       endRestart(state);
     } else if (r.timeout <= 0) {
       cpuTakeRestart(state, p);
@@ -485,7 +604,7 @@ function processHuman(state: ArcadeState, mask: number, it: Intent): ArcadePlaye
       humanPass(state, p, mask, state.passHold);
       state.passHold = state.shootHold = 0;
     } else if ((released(INPUT.SHOOT) || state.shootHold >= SHOT_CHARGE_TICKS) && state.shootHold > 0) {
-      humanShoot(state, p, mask, clamp(state.shootHold / SHOT_CHARGE_TICKS, 0.25, 1));
+      humanShoot(state, p, mask, lerp(SHOT_TAP_POWER, 1, clamp(state.shootHold / SHOT_CHARGE_TICKS, 0, 1)));
       state.passHold = state.shootHold = 0;
     }
     return p;
@@ -506,6 +625,23 @@ function processHuman(state: ArcadeState, mask: number, it: Intent): ArcadePlaye
       p = nxt;
       state.controlledId = nxt.id;
       state.switchCooldown = 20;
+    }
+    return p;
+  }
+  if (pressed(INPUT.SHOOT) && owner && owner.side !== side && p.action === 'run' && p.noTouchTicks === 0 &&
+      len(b.x - p.x, b.y - p.y) <= HUMAN_POKE_REACH) {
+    // Close to the carrier: quick standing tackle (easy to use, no slide risk).
+    const pWin = clamp(HUMAN_POKE_BASE + 0.45 * (p.attrs.tackling - owner.attrs.dribbling) + 0.2 * (p.attrs.strength - owner.attrs.strength), 0.15, 0.85);
+    if (rand(state) < pWin) {
+      owner.noTouchTicks = 22;
+      state.stats[side].tackles++;
+      emit(state, { type: 'tackle', side, playerId: p.id, x: owner.x, y: owner.y });
+      gainPossession(state, p);
+    } else {
+      p.noTouchTicks = HUMAN_POKE_MISS_TICKS; // lunged and missed: beaten for a moment
+      const [ux, uy] = norm(owner.x - p.x, owner.y - p.y);
+      const fromBehind = ux * owner.fx + uy * owner.fy > 0.55;
+      if (rand(state) < (fromBehind ? 0.3 : 0.08) + p.attrs.aggression * 0.1) foul(state, p, owner, fromBehind);
     }
     return p;
   }
@@ -558,7 +694,7 @@ function movePlayer(state: ArcadeState, p: ArcadePlayer, it: Intent): void {
     if (--p.actionTicks <= 0) p.action = 'run';
   } else {
     if (p.action === 'celebrate' && --p.actionTicks <= 0) p.action = 'run';
-    const frozen = state.restart?.takerId === p.id;
+    const frozen = state.restart?.takerId === p.id && !state.restart.setup;
     const vmax = maxSpeed(p, withBall, it.sprint) * it.speed;
     const tvx = frozen ? 0 : it.mx * vmax;
     const tvy = frozen ? 0 : it.my * vmax;
@@ -614,8 +750,14 @@ function updateBall(state: ArcadeState): void {
     }
     const sp = len(owner.vx, owner.vy);
     const off = DRIBBLE_OFFSET + sp * 0.05 * (1.2 - owner.attrs.dribbling);
-    b.x = owner.x + owner.fx * off;
-    b.y = owner.y + owner.fy * off;
+    const tx = owner.x + owner.fx * off;
+    const ty = owner.y + owner.fy * off;
+    // Ease toward the dribble point (no snapping when the carrier turns);
+    // fresh possession or a big gap snaps so contests stay well-defined.
+    const gap = len(tx - b.x, ty - b.y);
+    const k = gap > 1.6 ? 1 : DRIBBLE_BALL_EASE;
+    b.x += (tx - b.x) * k + owner.vx * DT * (1 - k);
+    b.y += (ty - b.y) * k + owner.vy * DT * (1 - k);
     b.z = 0;
     b.vx = owner.vx;
     b.vy = owner.vy;
@@ -745,7 +887,7 @@ function looseBallContacts(state: ArcadeState, humanP: ArcadePlayer | null, mask
       startRestart(state, 'gk_hold', gk.side, b.x, b.y, gk);
       return;
     }
-    const beatP = clamp((bsp - 21) * 0.045 - gk.attrs.reflexes * 0.25 + (gk.action === 'dive' ? 0.06 : 0), 0, 0.5);
+    const beatP = clamp((bsp - GK_BEAT_SPEED) * GK_BEAT_PER_MS - gk.attrs.reflexes * GK_BEAT_REFLEX + (gk.action === 'dive' ? GK_BEAT_DIVE : -GK_BEAT_DIVE), 0, 0.55);
     if (rand(state) < beatP) {
       b.vx *= 0.8;
       b.vy *= 0.8;
@@ -947,7 +1089,7 @@ export function stepArcade(state: ArcadeState, humanMask = 0): void {
       state.half = 2;
       state.halfTick = 0;
       for (const p of state.players) p.energy = Math.min(1, p.energy + 0.25);
-      setupKickoff(state, 'away');
+      setupKickoff(state, 'away', true);
       emit(state, { type: 'kickoff', side: 'away', playerId: null });
     }
     return;
@@ -971,11 +1113,11 @@ export function stepArcade(state: ArcadeState, humanMask = 0): void {
 
   // Restart countdowns (CPU takers act when the wait expires).
   const r = state.restart;
-  if (r) {
+  if (r && !r.setup) {
     if (r.wait > 0) r.wait--;
     else r.timeout--;
     const taker = playerById(state, r.takerId);
-    const humanTaker = state.config.humanSide === r.side && taker && taker.index !== 0;
+    const humanTaker = !!taker && humanTakes(state, r.kind, r.side, taker);
     if (taker && !humanTaker && r.wait <= 0) {
       cpuTakeRestart(state, taker);
       endRestart(state);
@@ -992,6 +1134,7 @@ export function stepArcade(state: ArcadeState, humanMask = 0): void {
     if (p === humanP) intents[i] = humanIntent;
     else cpuIntent(state, p, intents[i]!, ctx);
   }
+  if (state.restart?.setup) stepSetup(state, intents);
   // A kick inside processHuman/cpu may have ended a restart; also CPU kicks may
   // have released the ball. Movement next.
   for (let i = 0; i < state.players.length; i++) movePlayer(state, state.players[i]!, intents[i]!);

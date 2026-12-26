@@ -51,6 +51,8 @@ export const AFTERTOUCH_TICKS = 32;
 // Possession / control
 export const CONTROL_RADIUS = 0.75;
 export const DRIBBLE_OFFSET = 0.55;
+/** Per-tick easing of the ball toward the dribble point (1 = glued). */
+export const DRIBBLE_BALL_EASE = 0.3;
 export const KICK_NO_TOUCH_TICKS = 14;
 /** Max ball speed a player can trap cleanly, by control attr [MIN, MAX]. */
 export const TRAP_SPEED_MIN = 13;
@@ -72,10 +74,13 @@ export const PASS_ASSIST_COS = 0.6; // cone ≈ ±53°
 export const SHOT_SPEED_MIN = 15;
 export const SHOT_SPEED_MAX = 33;
 export const SHOT_CHARGE_TICKS = 36;
+/** Power of a tapped (uncharged) human shot; full charge = 1. Taps must still be shots, not toe-pokes. */
+export const SHOT_TAP_POWER = 0.5;
 export const SHOT_ERROR_WORST = 0.17;
 export const SHOT_ERROR_BEST = 0.03;
-/** Blend of the shot direction toward the goal centre (aim assist). */
-export const SHOT_AIM_ASSIST = 0.55;
+/** Human aim assist: distance inside the post the shot aims at, by shooting attr. */
+export const SHOT_POST_INSET_WORST = 1.25;
+export const SHOT_POST_INSET_BEST = 0.6;
 
 // Tackling
 export const SLIDE_SPEED = 9.5;
@@ -86,19 +91,31 @@ export const SLIDE_REACH = 1.05;
 export const STANDING_TACKLE_REACH = 0.95;
 export const STANDING_TACKLE_EVERY = 14;
 export const FOUL_YELLOW_BASE = 0.12;
+/** Human SHOOT next to the carrier = standing tackle: reach (m), base win chance, miss recovery ticks. */
+export const HUMAN_POKE_REACH = 1.9;
+export const HUMAN_POKE_BASE = 0.45;
+export const HUMAN_POKE_MISS_TICKS = 24;
 
 // Goalkeeping
-export const GK_REACT_MIN_TICKS = 3;
-export const GK_REACT_MAX_TICKS = 16;
-export const GK_DIVE_REACH_MIN = 2.0;
-export const GK_DIVE_REACH_MAX = 3.6;
+export const GK_REACT_MIN_TICKS = 4;
+export const GK_REACT_MAX_TICKS = 20;
+export const GK_DIVE_REACH_MIN = 1.3;
+export const GK_DIVE_REACH_MAX = 3.4;
 export const GK_DIVE_TICKS = 30;
 export const GK_HOLD_TICKS = 70;
+/** Chance a shot beats a keeper who touches it: (speed - BEAT_SPEED)·PER_MS − reflexes·REFLEX ± DIVE (stretching vs set). */
+export const GK_BEAT_SPEED = 16;
+export const GK_BEAT_PER_MS = 0.05;
+export const GK_BEAT_REFLEX = 0.42;
+export const GK_BEAT_DIVE = 0.09;
 
 // Rules / flow
 export const RESTART_WAIT_TICKS = 50;
 export const RESTART_HUMAN_TIMEOUT = 300;
-export const GOAL_CELEBRATION_TICKS = 180;
+export const GOAL_CELEBRATION_TICKS = 130;
+/** Restart walk-in: ball-boy return speed (m/s) and max walk-in before stragglers are placed. */
+export const RESTART_BALL_RETURN_SPEED = 18;
+export const RESTART_SETUP_MAX_TICKS = 150;
 export const HALFTIME_TICKS = 120;
 export const DEFAULT_HALF_SECONDS = 180;
 
@@ -116,8 +133,8 @@ export interface DifficultyProfile {
 }
 
 export const DIFFICULTY: Record<ArcadeDifficulty, DifficultyProfile> = {
-  facil: { reactTicks: 20, errorMult: 1.6, blunder: 0.3, pressers: 1, attrBonus: -0.08 },
-  normal: { reactTicks: 12, errorMult: 1.15, blunder: 0.14, pressers: 1, attrBonus: 0 },
-  dificil: { reactTicks: 7, errorMult: 0.9, blunder: 0.06, pressers: 2, attrBonus: 0.04 },
-  leyenda: { reactTicks: 3, errorMult: 0.7, blunder: 0.02, pressers: 2, attrBonus: 0.08 },
+  facil: { reactTicks: 24, errorMult: 1.8, blunder: 0.35, pressers: 1, attrBonus: -0.14 },
+  normal: { reactTicks: 17, errorMult: 1.3, blunder: 0.2, pressers: 1, attrBonus: -0.05 },
+  dificil: { reactTicks: 13, errorMult: 1.1, blunder: 0.12, pressers: 1, attrBonus: 0 },
+  leyenda: { reactTicks: 9, errorMult: 0.95, blunder: 0.08, pressers: 2, attrBonus: 0.03 },
 };

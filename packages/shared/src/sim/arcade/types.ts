@@ -173,6 +173,14 @@ export interface ArcadeRestart {
   wait: number;
   /** Ticks after which a human taker is forced to play it. */
   timeout: number;
+  /**
+   * Walk-in stage: the taker runs to the ball (and, on kick-offs, everyone
+   * jogs back to their half) before the restart can be taken — no teleports.
+   */
+  setup: boolean;
+  setupTicks: number;
+  /** Kick-off only: flat [x0, y0, x1, y1, …] target per player index. */
+  targets: number[] | null;
 }
 
 export type ArcadePhase = 'play' | 'restart' | 'goal' | 'halftime' | 'fulltime';

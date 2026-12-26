@@ -50,7 +50,7 @@
 
 <svelte:head><title>Arcade (dev)</title></svelte:head>
 
-<div class="flex h-[calc(100dvh-4rem)] flex-col gap-2 p-2">
+<div class="flex h-[calc(100dvh-8rem)] flex-col gap-2 p-2">
   <div class="flex flex-wrap items-center gap-3">
     <label class="flex items-center gap-1 text-sm">Dificultad
       <select class="select select-bordered select-sm" bind:value={difficulty} onchange={() => run++}>

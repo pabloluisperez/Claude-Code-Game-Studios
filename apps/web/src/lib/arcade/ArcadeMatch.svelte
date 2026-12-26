@@ -62,6 +62,7 @@
 
   let st: ArcadeState;
   let renderer: ArcadeRenderer | null = null;
+  let viewHalf = 1;
   let input: ArcadeInput | null = null;
   const sound = createSound();
   let raf = 0;
@@ -124,6 +125,7 @@
       const bot = import.meta.env.DEV ? (window as unknown as { __arcadeBot?: (s: ArcadeState) => number }).__arcadeBot : undefined;
       if (bot) mask = bot(st);
     }
+    renderer?.capture(st);
     stepArcade(st, mask);
     if (mode === 'play') masks.push(mask);
     if (mode !== 'highlight') snapshot();
@@ -166,6 +168,13 @@
   function updateHud(): void {
     hud.home = st.score.home; hud.away = st.score.away;
     hud.minute = matchMinute(st); hud.half = st.half;
+    if (mode === 'play' && viewHalf !== st.half) {
+      // Teams change ends: turn the camera so the human keeps attacking up.
+      viewHalf = st.half;
+      const f = (config.humanSide === 'away') !== (st.half === 2);
+      input?.setFlip(f);
+      renderer?.setFlip(f);
+    }
     const c = st.controlledId ? st.players.find((p) => p.id === st.controlledId) ?? null : null;
     if (!c) { if (ctl) ctl = null; hud.charge = 0; hud.hint = ''; return; }
     if (!ctl || ctl.id !== c.id) ctl = { id: c.id, name: c.name, number: c.number, role: ROLE_ES[c.role], attrs: attrsFor(c) };
@@ -187,6 +196,7 @@
         : st.phase === 'fulltime' || (mode === 'replay' && st.tick >= maxMatchTicks(config));
     if (!done) return;
     ended = true;
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
     onFinish?.({
       inputLog: mode === 'play' ? encodeInputLog(masks) : (inputLog ?? ''),
       homeScore: st.score.home,
@@ -259,13 +269,14 @@
       if (mode !== 'highlight' && !replayDone && goalAbs >= 0 && st.phase === 'goal' && total - goalAbs >= 90) startReplay();
       if (st.phase !== 'goal') replayDone = false;
     }
-    renderer?.render(st);
+    renderer?.render(st, started && !paused && !ended ? Math.min(1, acc / STEP_MS) : 1);
   }
 
   function begin(): void {
     if (started) return;
     sound.start();
     if (mode === 'play') {
+      if (touchDevice) void root.requestFullscreen?.().then(() => (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape')).catch(() => {});
       input = createInput(root, config.humanSide === 'away');
       onStart?.();
     }
@@ -365,10 +376,12 @@
 
   const pct = (v: number) => `${Math.round(Math.max(0, Math.min(1, v)) * 100)}%`;
   const half = $derived(hud.half === 1 ? '1ª parte' : '2ª parte');
+  /** Phones/tablets: the match takes the whole screen while playing. */
+  const immersive = $derived(touchDevice && mode === 'play' && started && !ended);
   const clock = $derived(`${String(hud.minute).padStart(2, '0')}'`);
 </script>
 
-<div bind:this={root} class="relative h-full min-h-[320px] w-full select-none overflow-hidden bg-black text-white" style="touch-action: none">
+<div bind:this={root} class="{immersive ? 'fixed inset-0 z-[70] h-[100dvh]' : 'relative h-full min-h-[320px]'} w-full select-none overflow-hidden bg-black text-white" style="touch-action: none">
   <div bind:this={host} class="absolute inset-0" role="img" aria-label="Campo de juego"></div>
 
   {#if ready}
@@ -398,7 +411,7 @@
 
     <!-- Controlled player card -->
     {#if ctl && mode === 'play'}
-      <div class="pointer-events-none absolute left-2 top-12 w-32 rounded-lg bg-black/65 p-2 text-xs shadow-lg sm:bottom-3 sm:top-auto sm:w-52 sm:text-sm">
+      <div class="pointer-events-none absolute left-2 top-12 w-32 rounded-lg bg-black/65 p-2 text-xs shadow-lg {touchDevice ? '' : 'sm:bottom-3 sm:top-auto sm:w-52 sm:text-sm'}">
         <div class="flex items-baseline gap-1.5">
           <span class="rounded bg-yellow-400 px-1.5 font-mono font-bold text-black">{ctl.number}</span>
           <span class="truncate font-bold">{ctl.name}</span>
@@ -409,7 +422,7 @@
           <div class="h-1.5 flex-1 rounded bg-white/20"><div class="h-full rounded {hud.energy < 0.3 ? 'bg-red-500' : 'bg-lime-400'}" style="width:{pct(hud.energy)}"></div></div>
         </div>
         {#each ctl.attrs as a (a.label)}
-          <div class="hidden items-center gap-1 sm:flex">
+          <div class="hidden items-center gap-1 {touchDevice ? '' : 'sm:flex'}">
             <span class="w-14 truncate text-white/70">{a.label}</span>
             <div class="h-1.5 flex-1 rounded bg-white/20"><div class="h-full rounded bg-sky-400" style="width:{pct(a.v)}"></div></div>
           </div>

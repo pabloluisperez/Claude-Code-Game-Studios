@@ -14,6 +14,8 @@ export interface ArcadeInput {
   /** Touch UI hooks (stick in -1..1 screen coords, y down). */
   setStick(dx: number, dy: number): void;
   setButton(b: 'pass' | 'shoot' | 'sprint', down: boolean): void;
+  /** Rotate the screen→engine mapping (view turns at half-time so the human always attacks up). */
+  setFlip(f: boolean): void;
   destroy(): void;
 }
 
@@ -38,7 +40,8 @@ export function screenToMask(up: boolean, down: boolean, left: boolean, right: b
   return m;
 }
 
-export function createInput(_target: HTMLElement | Window, flip = false): ArcadeInput {
+export function createInput(_target: HTMLElement | Window, initialFlip = false): ArcadeInput {
+  let flip = initialFlip;
   const keys = new Set<string>();
   const touch = { dx: 0, dy: 0, pass: false, shoot: false, sprint: false };
 
@@ -92,6 +95,7 @@ export function createInput(_target: HTMLElement | Window, flip = false): Arcade
       return screenToMask(up, down, left, right, flip) | (pass ? INPUT.PASS : 0) | (shoot ? INPUT.SHOOT : 0) | (sprint ? INPUT.SPRINT : 0);
     },
     setStick(dx, dy) { touch.dx = dx; touch.dy = dy; },
+    setFlip(f) { flip = f; },
     setButton(b, down) { touch[b] = down; },
     destroy() {
       window.removeEventListener('keydown', onDown, { capture: true });

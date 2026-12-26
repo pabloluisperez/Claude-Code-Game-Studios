@@ -237,7 +237,7 @@ export function shootAt(state: ArcadeState, p: ArcadePlayer, tx: number, ty: num
   const dy = ty - p.y;
   const sigma =
     lerp(SHOT_ERROR_WORST, SHOT_ERROR_BEST, p.attrs.shooting) *
-    (0.7 + power * 0.6) *
+    (0.8 + power * 0.35) *
     pressureFactor(state, p) *
     cpuErrorMult(state, p);
   const [ex, ey] = rotateSmall(dx, dy, clamp(noise(state) * sigma, -0.6, 0.6));

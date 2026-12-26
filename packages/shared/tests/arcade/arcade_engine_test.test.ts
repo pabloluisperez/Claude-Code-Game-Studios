@@ -95,7 +95,7 @@ describe('arcade attributes matter', () => {
     let strong = 0;
     let weak = 0;
     for (let i = 0; i < 8; i++) {
-      const r = runArcade(makeConfig(`q${i}`, 78, 42, { halfSeconds: 90 }), null);
+      const r = runArcade(makeConfig(`q${i}`, 78, 42, { halfSeconds: 180 }), null);
       if (r.homeScore > r.awayScore) strong++;
       if (r.awayScore > r.homeScore) weak++;
     }
