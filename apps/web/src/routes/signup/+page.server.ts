@@ -19,6 +19,7 @@ export const actions: Actions = {
     const parsed = signupSchema.safeParse(raw);
     if (!parsed.success) {
       const field = String(parsed.error.errors[0]?.path[0] ?? '');
+      if (parsed.error.errors[0]?.message === 'offensive') return fail(400, { error: 'Ese nombre de usuario no está permitido.' });
       const msg: Record<string, string> = {
         email: 'El correo no es válido.',
         username: 'El nombre de usuario debe tener 3–32 caracteres (letras, números, _ o -).',

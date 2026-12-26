@@ -19,6 +19,7 @@ import type { Actions, PageServerLoad } from './$types';
 import { fail, redirect } from '@sveltejs/kit';
 import { db, clubs, playthroughs, eq, desc } from '@smt/db';
 import { createCareer } from '$lib/server/career';
+import { isOffensiveName } from '@smt/shared';
 
 export const load: PageServerLoad = async ({ parent }) => {
   const { user } = await parent();
@@ -63,6 +64,10 @@ export const actions: Actions = {
     }
     if (managerName.length < 2 || managerName.length > 50) {
       return fail(400, { error: 'Tu nombre de mánager debe tener entre 2 y 50 caracteres.' });
+    }
+
+    if ([clubName, city, managerName].some(isOffensiveName)) {
+      return fail(400, { error: 'Alguno de los nombres no está permitido: se ve en la comunidad y el ranking.' });
     }
 
     const userId = locals.user.id;
