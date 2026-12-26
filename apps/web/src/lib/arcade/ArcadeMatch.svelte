@@ -491,12 +491,18 @@
         <div class="max-w-lg text-center">
           <h2 class="mb-1 text-2xl font-extrabold sm:text-3xl">{config.home.name} <span class="text-yellow-300">vs</span> {config.away.name}</h2>
           <p class="mb-4 text-sm text-white/70">Controlas al {config.humanSide === 'away' ? config.away.shortName : config.home.shortName}. Ataca hacia arriba.</p>
-          <div class="mb-4 grid grid-cols-1 gap-2 text-left text-sm sm:grid-cols-3">
-            <div class="rounded-lg bg-white/10 p-3"><b>Teclado</b><br />Mover: flechas / WASD<br />Pasar: X / J / Espacio<br />Tirar: Z / K (mantén para potencia)<br />Sprint: Shift / L<br />Pausa: Esc / P</div>
-            <div class="rounded-lg bg-white/10 p-3"><b>Mando</b><br />Mover: stick / cruceta<br />Pasar: A<br />Tirar: B / X<br />Sprint: RT / RB</div>
-            <div class="rounded-lg bg-white/10 p-3"><b>Táctil</b><br />Joystick a la izquierda<br />Botones Pasar / Tirar / Sprint a la derecha</div>
-          </div>
-          <p class="mb-4 text-xs text-white/60">Sin balón: Pasar cambia de jugador, Tirar hace entrada. Tras el tiro puedes curvar el balón con las flechas.</p>
+          {#if touchDevice}
+            <div class="mb-3 rounded-lg bg-white/10 p-3 text-left text-sm">
+              <b>Joystick</b> a la izquierda · <b>Pasar / Tirar / Sprint</b> a la derecha<br />
+              Mantén <b>Tirar</b> para más potencia. Sin balón: <b>Tirar</b> pegado al rival = entrada, lejos = segada · <b>Pasar</b> = cambiar de jugador.
+            </div>
+          {:else}
+            <div class="mb-4 grid grid-cols-1 gap-2 text-left text-sm sm:grid-cols-2">
+              <div class="rounded-lg bg-white/10 p-3"><b>Teclado</b><br />Mover: flechas / WASD<br />Pasar: X / J / Espacio<br />Tirar: Z / K (mantén para potencia)<br />Sprint: Shift / L<br />Pausa: Esc / P</div>
+              <div class="rounded-lg bg-white/10 p-3"><b>Mando</b><br />Mover: stick / cruceta<br />Pasar: A<br />Tirar: B / X<br />Sprint: RT / RB</div>
+            </div>
+            <p class="mb-4 text-xs text-white/60">Sin balón: Tirar pegado al rival = entrada, lejos = segada · Pasar = cambiar de jugador. Tras el tiro puedes curvar el balón con las flechas.</p>
+          {/if}
           <button type="button" class="btn btn-warning btn-lg" onclick={begin}>¡A jugar!</button>
         </div>
       </div>
