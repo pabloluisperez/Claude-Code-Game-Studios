@@ -309,6 +309,13 @@
       "when": 1779898680948,
       "tag": "0044_ordinary_madrox",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1798300000000,
+      "tag": "0045_community",
+      "breakpoints": true
     }
   ]
 }

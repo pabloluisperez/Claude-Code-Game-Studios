@@ -1,0 +1,73 @@
+/**
+ * Async multiplayer (ADR-035): fans (daily visits) and ghost challenges.
+ *
+ * Careers never share a calendar: a visit or a challenge reads a frozen view
+ * of another career and only writes small, capped effects back to it.
+ */
+
+import { integer, jsonb, pgTable, primaryKey, text, timestamp, uuid, date, boolean, index } from 'drizzle-orm/pg-core';
+import { users } from './users.js';
+import { playthroughs } from './playthroughs.js';
+
+/**
+ * A user who follows a public career. One row per (fan, career). Each fan can
+ * make one rewarded "visita de aficionado" per UTC day — `lastVisitDay` is that
+ * day, so the per-career daily cap is a count of rows with lastVisitDay = today.
+ */
+export const clubFans = pgTable(
+  'club_fans',
+  {
+    fanUserId: uuid('fan_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    playthroughId: uuid('playthrough_id')
+      .notNull()
+      .references(() => playthroughs.id, { onDelete: 'cascade' }),
+    lastVisitDay: date('last_visit_day'),
+    /** Whether the visit on lastVisitDay paid out (false when over the daily cap). */
+    lastVisitRewarded: boolean('last_visit_rewarded').notNull().default(false),
+    visitDays: integer('visit_days').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.fanUserId, t.playthroughId] }),
+    byTargetDay: index('club_fans_by_target_day').on(t.playthroughId, t.lastVisitDay),
+  }),
+);
+
+/**
+ * Ghost challenge: the challenger plays an arcade match AWAY at the target's
+ * ground against a frozen copy of the target's XI driven by the CPU with the
+ * target's tactics. `config` is the full frozen ArcadeConfig; the server
+ * replays `inputLog` + `commands` to decide the score (as in ADR-034).
+ * state: ready → started → completed | forfeit.
+ */
+export const ghostChallenges = pgTable(
+  'ghost_challenges',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    challengerPlaythroughId: uuid('challenger_playthrough_id')
+      .notNull()
+      .references(() => playthroughs.id, { onDelete: 'cascade' }),
+    targetPlaythroughId: uuid('target_playthrough_id')
+      .notNull()
+      .references(() => playthroughs.id, { onDelete: 'cascade' }),
+    config: jsonb('config').notNull(),
+    state: text('state').notNull().default('ready'),
+    homeScore: integer('home_score'),
+    awayScore: integer('away_score'),
+    inputLog: text('input_log'),
+    commands: jsonb('commands'),
+    /** ELO change applied to the challenger . */
+    eloDelta: integer('elo_delta'),
+    /** ELO change applied to the defender's career. */
+    defenderEloDelta: integer('defender_elo_delta'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+  },
+  (t) => ({
+    byChallenger: index('ghost_challenges_by_challenger').on(t.challengerPlaythroughId, t.createdAt),
+    byTarget: index('ghost_challenges_by_target').on(t.targetPlaythroughId, t.createdAt),
+  }),
+);

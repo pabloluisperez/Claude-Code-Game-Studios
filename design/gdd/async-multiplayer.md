@@ -1,0 +1,62 @@
+# Multijugador asíncrono: visitas, aficionados y retos
+
+## 1. Overview
+Capa social que conecta carreras sin compartir calendario. Cada manager puede
+hacer pública su carrera; otros la visitan (club, estadio, plantilla, liga),
+se hacen aficionados con una visita diaria que da dinero y afición al club, y
+lo retan a un partido arcade contra su "fantasma" (su once manejado por la CPU
+con su táctica), con ranking ELO.
+
+## 2. Player Fantasy
+"Mi club existe para otros": amigos que vienen a diario llenan mi grada; yo
+voy al estadio de un rival a ganarle en su casa y subo en el ranking, sin que
+nadie tenga que esperar a nadie.
+
+## 3. Detailed Rules
+- Perfil público opcional con código de 6 caracteres (`/comunidad/<código>`).
+- Visita: solo lectura. Muestra ELO, aficionados online, media del once,
+  afluencia y césped, últimos resultados, plantilla y clasificación.
+- Visita de aficionado: 1 por usuario y club por día UTC. Sigue al club
+  automáticamente. Premia si el club no ha superado el tope diario y la
+  carrera del visitante tiene ≥ 1 semana jugada; si no, solo suma racha.
+- No puedes ser aficionado ni retar a tu propio club.
+- Reto: el retador debe ser público y tener ≥ 1 semana jugada; máx. 5 retos
+  al día y 1 por rival al día. Juega de visitante, 4/6/10 min, dificultad CPU
+  fija Normal. Abandonar tras el saque = derrota 3–0. Sin efecto en carreras.
+- El retado ve "Te retó" en Comunidad con un botón para devolver el reto.
+
+## 4. Formulas
+- ELO: `E = 1 / (1 + 10^((Rdef − Rret)/400))`; `S` = 1/0.5/0 (retador);
+  `ΔRret = round(32·(S−E))`, `ΔRdef = −round(16·(S−E))`; mínimo 100.
+- Grada: `crowd = fan_attendance/100 + min(0.1, 0.004 · aficionados)`.
+- Visita premiada: `financial_balance += 1` (k€), `fan_base += 1`.
+
+## 5. Edge Cases
+- Doble clic en visita: fila bloqueada `FOR UPDATE`; la segunda devuelve "ya has venido hoy".
+- Doble envío/abandono simultáneo de un reto: `settle` bloquea la fila y solo cierra una vez.
+- Carrera que pasa a privada: desaparece del ranking y no se puede visitar; los retos ya jugados solo los ven sus dos carreras.
+- Club sin once disponible (lesiones/sanciones): no se puede crear el reto.
+- Versión de motor distinta: el resultado se mantiene, la repetición se oculta.
+
+## 6. Dependencies
+Arcade engine (ADR-034), WorldState (`financial_balance`, `fan_attendance`),
+`clubs.fan_base`, league view, auth/sesiones.
+
+## 7. Tuning Knobs
+| Knob | Valor | Rango seguro | Archivo |
+|---|---|---|---|
+| FAN_DAILY_CAP | 20 | 5–50 | `apps/web/src/lib/server/community.ts` |
+| FAN_VISIT_EUR_K | 1 | 0.5–3 | ídem |
+| FAN_VISIT_FANBASE | 1 | 1–3 | ídem |
+| FAN_CROWD_PER_FAN / MAX | 0.004 / 0.1 | 0.002–0.01 / 0.05–0.15 | `arcade-match.ts` |
+| CHALLENGES_PER_DAY | 5 | 3–10 | `community.ts` |
+| ELO K retador/defensor | 32 / 16 | 16–40 / 8–24 | ídem |
+| GHOST_DIFFICULTY | normal | normal–dificil | ídem |
+
+## 8. Acceptance Criteria
+- Visitar un club público y hacerse aficionado le suma 1.000 € y 1 aficionado; repetir el mismo día da error.
+- Retar requiere carrera pública; el reto se juega de visitante con la grada del rival.
+- El servidor rehace el partido con las pulsaciones; el ELO de ambos cambia en sentidos opuestos.
+- Recargar un reto empezado = derrota 3–0; un reto terminado redirige al resultado.
+- El retado ve el reto y puede devolverlo.
+- Cubierto por `apps/web/tests/community.test.ts` y `apps/web/tests/e2e/community.spec.ts`.

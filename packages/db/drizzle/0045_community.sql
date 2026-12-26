@@ -1,0 +1,32 @@
+ALTER TABLE "playthroughs" ADD COLUMN IF NOT EXISTS "is_public" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "playthroughs" ADD COLUMN IF NOT EXISTS "public_code" text;--> statement-breakpoint
+ALTER TABLE "playthroughs" ADD COLUMN IF NOT EXISTS "elo_rating" integer DEFAULT 1000 NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "playthroughs_public_code_unique" ON "playthroughs" ("public_code");--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "club_fans" (
+	"fan_user_id" uuid NOT NULL REFERENCES "users"("id") ON DELETE cascade,
+	"playthrough_id" uuid NOT NULL REFERENCES "playthroughs"("id") ON DELETE cascade,
+	"last_visit_day" date,
+	"last_visit_rewarded" boolean DEFAULT false NOT NULL,
+	"visit_days" integer DEFAULT 0 NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "club_fans_fan_user_id_playthrough_id_pk" PRIMARY KEY("fan_user_id","playthrough_id")
+);--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "club_fans_by_target_day" ON "club_fans" ("playthrough_id","last_visit_day");--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "ghost_challenges" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"challenger_playthrough_id" uuid NOT NULL REFERENCES "playthroughs"("id") ON DELETE cascade,
+	"target_playthrough_id" uuid NOT NULL REFERENCES "playthroughs"("id") ON DELETE cascade,
+	"config" jsonb NOT NULL,
+	"state" text DEFAULT 'ready' NOT NULL,
+	"home_score" integer,
+	"away_score" integer,
+	"input_log" text,
+	"commands" jsonb,
+	"elo_delta" integer,
+	"defender_elo_delta" integer,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"started_at" timestamp with time zone,
+	"completed_at" timestamp with time zone
+);--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "ghost_challenges_by_challenger" ON "ghost_challenges" ("challenger_playthrough_id","created_at");--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "ghost_challenges_by_target" ON "ghost_challenges" ("target_playthrough_id","created_at");

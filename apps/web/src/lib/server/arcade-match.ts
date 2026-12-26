@@ -13,7 +13,7 @@
  *      replay so it can be re-watched.
  */
 
-import { db, players, clubs, fixtures, matchSessions, worldSnapshots, eq, and, ne, desc, inArray } from '@smt/db';
+import { db, players, clubs, fixtures, matchSessions, worldSnapshots, clubFans, eq, and, ne, desc, inArray, sql } from '@smt/db';
 import {
   arcade,
   type QuickMatchResult,
@@ -266,11 +266,19 @@ export async function stadiumAmbience(playthroughId: string, userClubId: string,
   if (homeClubId === userClubId) {
     const [pt] = await db.select({ ws: worldSnapshots.worldState }).from(worldSnapshots).where(eq(worldSnapshots.playthroughId, playthroughId)).orderBy(desc(worldSnapshots.week)).limit(1);
     const ws = (pt?.ws ?? {}) as Record<string, number>;
-    return { crowd: clamp01((ws.fan_attendance ?? 40) / 100), pitch: clamp01((ws.field_quality ?? 50) / 100) };
+    const [f] = await db.select({ n: sql<number>`COUNT(*)::int` }).from(clubFans).where(eq(clubFans.playthroughId, playthroughId));
+    return { crowd: clamp01((ws.fan_attendance ?? 40) / 100 + fanCrowdBonus(f?.n ?? 0)), pitch: clamp01((ws.field_quality ?? 50) / 100) };
   }
   const [c] = await db.select({ s: clubs.strengthRating }).from(clubs).where(eq(clubs.id, homeClubId)).limit(1);
   const st = c?.s ?? 50;
   return { crowd: clamp01(0.25 + st / 130), pitch: clamp01(0.45 + st / 220) };
+}
+
+/** Extra crowd (0..1) at a career's own ground per online fan (ADR-035), and its cap. */
+export const FAN_CROWD_PER_FAN = 0.004;
+export const FAN_CROWD_MAX = 0.1;
+export function fanCrowdBonus(fans: number): number {
+  return Math.min(FAN_CROWD_MAX, Math.max(0, fans) * FAN_CROWD_PER_FAN);
 }
 
 export type PrepareResult =

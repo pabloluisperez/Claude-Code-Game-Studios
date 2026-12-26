@@ -95,6 +95,7 @@
       ],
     },
     { kind: 'link', href: '/manager', icon: '🧠', label: 'Mánager' },
+    { kind: 'link', href: '/comunidad', icon: '🌍', label: 'Comunidad' },
   ];
 
   function isActive(href: string): boolean {
