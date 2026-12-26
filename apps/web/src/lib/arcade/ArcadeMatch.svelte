@@ -21,9 +21,17 @@
 
   type Props = {
     config: ArcadeConfig;
-    mode: 'play' | 'replay' | 'highlight';
+    mode: 'play' | 'replay' | 'highlight' | 'live';
+    /**
+     * live mode (ADR-036): lockstep link. `frames` grows as the server relays
+     * both sides' masks (index 0 = tick 1); `send(t, mask)` ships our mask for
+     * tick t; `sent` = how many of our masks the server already has.
+     */
+    live?: { side: 'home' | 'away'; delay: number; frames: { home: number[]; away: number[] }; sent: number; send: (t: number, mask: number) => void };
     /** replay mode: RLE input log from encodeInputLog. */
     inputLog?: string;
+    /** replay mode, live 1v1 (humanSide 'both'): away's input log. */
+    inputLog2?: string;
     highlight?: { scoringSide: 'home' | 'away'; scorerId: string | null; variant: number; context?: HighlightContext };
     /** play mode: called once when "¡A jugar!" is pressed, right before the first step. */
     onStart?: () => void;
@@ -32,7 +40,7 @@
     onFinish?: (r: { inputLog: string; homeScore: number; awayScore: number; commands: ArcadeCommand[] }) => void;
     onExit?: () => void;
   };
-  let { config, mode, inputLog, commands: replayCommands, highlight, onStart, onFinish, onExit }: Props = $props();
+  let { config, mode, inputLog, inputLog2, commands: replayCommands, highlight, live, onStart, onFinish, onExit }: Props = $props();
 
   const STEP_MS = 1000 / 60;
   const MAX_CATCHUP = 5;
@@ -62,7 +70,11 @@
   });
   let ctl = $state.raw<{ id: string; name: string; number: number; role: string; attrs: { label: string; v: number }[] } | null>(null);
   // Manager commands (pause menu): applied at the current tick and logged for the server replay.
-  const mySide = untrack(() => config.humanSide ?? 'home');
+  const mySide: 'home' | 'away' = untrack(() => live?.side ?? (config.humanSide === 'away' ? 'away' : 'home'));
+  const isLive = untrack(() => mode === 'live');
+  let liveIdx = 0;
+  let sentUpTo = 0;
+  let waiting = $state(false);
   const issued: ArcadeCommand[] = [];
   let cmdIdx = 0;
   let lastMask = 0;
@@ -133,6 +145,7 @@
 
   const masks: number[] = [];
   let replayMasks: Uint8Array | null = null;
+  let replayMasks2: Uint8Array | null = null;
   let replayIdx = 0;
   let eventIdx = 0;
   let goalTick = -1; // highlight: engine tick of the goal
@@ -147,7 +160,7 @@
   let rpEnd = 0;
   let ghost: ArcadeState | null = null;
 
-  const inProgress = $derived(mode === 'play' && started && !ended);
+  const inProgress = $derived((mode === 'play' || mode === 'live') && started && !ended);
   $effect(() => {
     if (!inProgress) return;
     const h = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
@@ -176,22 +189,40 @@
     total++;
   }
 
+  /** Dev-only desync probe: a state fingerprint every 300 ticks (E2E compares both browsers). */
+  function liveTrace(): void {
+    if (!import.meta.env.DEV || !isLive || st.tick % 300 !== 0) return;
+    const w = window as unknown as { __liveTrace?: Record<number, string> };
+    (w.__liveTrace ??= {})[st.tick] = `${st.score.home}-${st.score.away}|${st.ball.x.toFixed(4)},${st.ball.y.toFixed(4)}|${st.players.map((p) => p.x.toFixed(2)).join(',')}`;
+  }
+
   function doStep(): void {
     if (mode === 'replay' && replayCommands) {
       while (cmdIdx < replayCommands.length && replayCommands[cmdIdx]!.tick <= st.tick) applyArcadeCommand(st, replayCommands[cmdIdx++]!);
     }
     let mask = 0;
-    if (mode === 'replay') mask = replayMasks?.[replayIdx++] ?? 0;
-    else if (mode === 'play') {
+    let mask2 = 0;
+    if (mode === 'replay') {
+      mask = replayMasks?.[replayIdx] ?? 0;
+      mask2 = replayMasks2?.[replayIdx] ?? 0;
+      replayIdx++;
+    }
+    else if (mode === 'play' || mode === 'live') {
       mask = input?.mask() ?? 0;
       // Dev-only test hook: an in-page bot can drive the human (E2E checks).
-      const bot = import.meta.env.DEV ? (window as unknown as { __arcadeBot?: (s: ArcadeState) => number }).__arcadeBot : undefined;
-      if (bot) mask = bot(st);
+      const bot = import.meta.env.DEV ? (window as unknown as { __arcadeBot?: (s: ArcadeState, side: 'home' | 'away') => number }).__arcadeBot : undefined;
+      if (bot) mask = bot(st, mySide);
     }
     renderer?.capture(st);
-    stepArcade(st, mask);
+    if (mode === 'live' && live) {
+      // Our mask goes out `delay` ticks ahead; the step uses the relayed pair.
+      if (sentUpTo < st.tick + live.delay + 1) live.send(++sentUpTo, mask);
+      stepArcade(st, live.frames.home[liveIdx] ?? 0, live.frames.away[liveIdx] ?? 0);
+      liveIdx++;
+      liveTrace();
+    } else stepArcade(st, mask, mask2);
     lastMask = mask;
-    if (mode === 'play') masks.push(mask);
+    if (mode === 'play' || mode === 'live') masks.push(mask);
     if (mode !== 'highlight') snapshot();
   }
 
@@ -232,19 +263,20 @@
   function updateHud(): void {
     hud.home = st.score.home; hud.away = st.score.away;
     hud.minute = matchMinute(st); hud.half = st.half;
-    if (mode === 'play' && viewHalf !== st.half) {
+    if ((mode === 'play' || mode === 'live') && viewHalf !== st.half) {
       // Teams change ends: turn the camera so the human keeps attacking up.
       viewHalf = st.half;
-      const f = (config.humanSide === 'away') !== (st.half === 2);
+      const f = (mySide === 'away') !== (st.half === 2);
       input?.setFlip(f);
       renderer?.setFlip(f);
     }
-    const c = st.controlledId ? st.players.find((p) => p.id === st.controlledId) ?? null : null;
+    const me = st.ctl[mySide];
+    const c = me.id ? st.players.find((p) => p.id === me.id) ?? null : null;
     if (!c) { if (ctl) ctl = null; hud.charge = 0; hud.hint = ''; return; }
     if (!ctl || ctl.id !== c.id) ctl = { id: c.id, name: c.name, number: c.number, role: ROLE_ES[c.role], attrs: attrsFor(c) };
     hud.energy = c.energy;
-    const shoot = st.shootHold / SHOT_CHARGE_TICKS;
-    const pass = st.passHold / PASS_HOLD_TICKS_MAX;
+    const shoot = me.shootHold / SHOT_CHARGE_TICKS;
+    const pass = me.passHold / PASS_HOLD_TICKS_MAX;
     const canCharge = st.ball.owner === c.id || st.phase === 'restart';
     hud.charge = canCharge ? Math.min(1, Math.max(shoot, pass)) : 0;
     hud.chargeKind = shoot >= pass ? 'shoot' : 'pass';
@@ -262,7 +294,7 @@
     ended = true;
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
     onFinish?.({
-      inputLog: mode === 'play' ? encodeInputLog(masks) : (inputLog ?? ''),
+      inputLog: mode === 'play' || mode === 'live' ? encodeInputLog(masks) : (inputLog ?? ''),
       homeScore: st.score.home,
       awayScore: st.score.away,
       commands: mode === 'play' ? issued : (replayCommands ?? []),
@@ -324,7 +356,18 @@
       const devSpeed = import.meta.env.DEV ? ((window as unknown as { __arcadeSpeed?: number }).__arcadeSpeed ?? 1) : 1;
       acc += dt * speed * devSpeed;
       let n = 0;
+      // live: fell behind the relayed frames (tab hiccup) → catch up a little faster.
+      if (isLive && live && live.frames.home.length - liveIdx > live.delay + 4) acc += STEP_MS;
       while (acc >= STEP_MS && n < MAX_CATCHUP * devSpeed && !ended) {
+        if (isLive && live && liveIdx >= Math.min(live.frames.home.length, live.frames.away.length)) {
+          // Lockstep: no frame from the rival yet — keep our input flowing, wait.
+          if (live && sentUpTo < st.tick + live.delay + 1) {
+            const bot = import.meta.env.DEV ? (window as unknown as { __arcadeBot?: (s: ArcadeState, side: 'home' | 'away') => number }).__arcadeBot : undefined;
+            live.send(++sentUpTo, bot ? bot(st, mySide) : (input?.mask() ?? 0));
+          }
+          acc = Math.min(acc, STEP_MS);
+          break;
+        }
         doStep();
         acc -= STEP_MS;
         n++;
@@ -333,19 +376,21 @@
       if (n >= MAX_CATCHUP * devSpeed) acc = 0;
       processEvents();
       updateHud();
-      if (mode !== 'highlight' && !replayDone && goalAbs >= 0 && st.phase === 'goal' && total - goalAbs >= 90) startReplay();
+      if (isLive && live) waiting = liveIdx >= Math.min(live.frames.home.length, live.frames.away.length) && st.tick > 0;
+      if (mode !== 'highlight' && !isLive && !replayDone && goalAbs >= 0 && st.phase === 'goal' && total - goalAbs >= 90) startReplay();
       if (st.phase !== 'goal') replayDone = false;
     }
-    const receiver = mode === 'play' && started && !ended ? previewHumanPass(st, lastMask) : null;
-    renderer?.render(st, started && !paused && !ended ? Math.min(1, acc / STEP_MS) : 1, receiver);
+    const playing = (mode === 'play' || mode === 'live') && started && !ended;
+    const receiver = playing ? previewHumanPass(st, lastMask, mySide) : null;
+    renderer?.render(st, started && !paused && !ended ? Math.min(1, acc / STEP_MS) : 1, receiver, mode === 'play' || mode === 'live' ? st.ctl[mySide].id : undefined);
   }
 
   function begin(): void {
     if (started) return;
     sound.start();
-    if (mode === 'play') {
+    if (mode === 'play' || mode === 'live') {
       if (touchDevice) void root.requestFullscreen?.().then(() => (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape')).catch(() => {});
-      input = createInput(root, config.humanSide === 'away');
+      input = createInput(root, mySide === 'away');
       onStart?.();
     }
     started = true;
@@ -354,7 +399,7 @@
   }
 
   function togglePause(): void {
-    if (!started || ended || replaying) return;
+    if (!started || ended || replaying || isLive) return; // live: the rival can't be paused
     paused = !paused;
     pauseTab = 'menu';
     if (paused) refreshSquad();
@@ -406,26 +451,37 @@
       st = createHighlightState(config, highlight.scoringSide, highlight.scorerId, highlight.variant, highlight.context);
     } else {
       st = createArcadeMatch(config);
-      if (mode === 'replay') replayMasks = decodeInputLog(inputLog ?? '', maxMatchTicks(config));
+      if (mode === 'replay') {
+        replayMasks = decodeInputLog(inputLog ?? '', maxMatchTicks(config));
+        if (inputLog2) replayMasks2 = decodeInputLog(inputLog2, maxMatchTicks(config));
+      }
+      if (mode === 'live' && live) {
+        // Rejoining a match in progress: fast-forward through the relayed frames
+        // (deterministic engine → same state as the rival), then play on.
+        sentUpTo = Math.max(live.delay, live.sent);
+        const upTo = Math.min(live.frames.home.length, live.frames.away.length) - live.delay;
+        while (liveIdx < upTo && st.phase !== 'fulltime') { stepArcade(st, live.frames.home[liveIdx]!, live.frames.away[liveIdx]!); liveIdx++; liveTrace(); }
+        eventIdx = st.events.length;
+      }
     }
     if (import.meta.env.DEV) (window as unknown as { __arcadeState?: () => ArcadeState }).__arcadeState = () => st;
     const kick = () => sound.start();
     window.addEventListener('keydown', onKey);
     window.addEventListener('pointerdown', kick, { once: true });
-    const onVis = () => { if (document.hidden && started && !ended && !replaying && !paused) { paused = true; pauseTab = 'menu'; refreshSquad(); } };
+    const onVis = () => { if (!isLive && document.hidden && started && !ended && !replaying && !paused) { paused = true; pauseTab = 'menu'; refreshSquad(); } };
     document.addEventListener('visibilitychange', onVis);
 
     void (async () => {
       const { ArcadeRenderer, viewFlipFor } = await import('./renderer');
       if (disposed) return;
-      const r = new ArcadeRenderer(viewFlipFor(mode === 'play' ? config.humanSide : null), config.ambience, config.home.clubId);
+      const r = new ArcadeRenderer(viewFlipFor(mode === 'play' || mode === 'live' ? mySide : null), config.ambience, config.home.clubId);
       await r.init(host);
       if (disposed) { r.destroy(); return; }
       renderer = r;
       ready = true;
       r.render(st);
       updateHud();
-      if (mode !== 'play') begin();
+      if (mode !== 'play') begin(); // live: the lobby already had the click + countdown
       last = performance.now();
       raf = requestAnimationFrame(frame);
     })();
@@ -447,7 +503,7 @@
   const pct = (v: number) => `${Math.round(Math.max(0, Math.min(1, v)) * 100)}%`;
   const half = $derived(hud.half === 1 ? '1ª parte' : '2ª parte');
   /** Phones/tablets: the match takes the whole screen while playing. */
-  const immersive = $derived(touchDevice && mode === 'play' && started && !ended);
+  const immersive = $derived(touchDevice && (mode === 'play' || mode === 'live') && started && !ended);
   const clock = $derived(`${String(hud.minute).padStart(2, '0')}'`);
 </script>
 
@@ -469,18 +525,20 @@
 
     <!-- Top-left buttons -->
     <div class="absolute left-2 top-2 flex gap-1">
-      <button type="button" tabindex="-1" class="btn btn-xs btn-neutral opacity-80 sm:btn-sm" onclick={(e) => press(e, togglePause)} aria-label="Pausa">⏸</button>
+      {#if mode !== 'live'}
+        <button type="button" tabindex="-1" class="btn btn-xs btn-neutral opacity-80 sm:btn-sm" onclick={(e) => press(e, togglePause)} aria-label="Pausa">⏸</button>
+      {/if}
       <button type="button" tabindex="-1" class="btn btn-xs btn-neutral opacity-80 sm:btn-sm" onclick={toggleMute} aria-label={muted ? 'Activar sonido' : 'Silenciar'} aria-pressed={muted}>{muted ? '🔇' : '🔊'}</button>
       {#if mode === 'replay'}
         <button type="button" tabindex="-1" class="btn btn-xs btn-neutral opacity-80 sm:btn-sm" onclick={(e) => press(e, () => (speed = speed === 1 ? 2 : 1))} aria-label="Velocidad de reproducción">x{speed}</button>
       {/if}
-      {#if mode !== 'play' && onExit}
+      {#if mode !== 'play' && mode !== 'live' && onExit}
         <button type="button" tabindex="-1" class="btn btn-xs btn-neutral opacity-80 sm:btn-sm" onclick={(e) => press(e, () => onExit?.())}>Cerrar</button>
       {/if}
     </div>
 
     <!-- Controlled player card -->
-    {#if ctl && mode === 'play'}
+    {#if ctl && (mode === 'play' || mode === 'live')}
       <div class="pointer-events-none absolute left-2 top-12 w-32 rounded-lg bg-black/65 p-2 text-xs shadow-lg {touchDevice ? '' : 'sm:bottom-3 sm:top-auto sm:w-52 sm:text-sm'}">
         <div class="flex items-baseline gap-1.5">
           <span class="rounded bg-yellow-400 px-1.5 font-mono font-bold text-black">{ctl.number}</span>
@@ -528,7 +586,7 @@
     {/if}
 
     <!-- Touch controls -->
-    {#if touchDevice && mode === 'play' && started && !paused && !ended}
+    {#if touchDevice && (mode === 'play' || mode === 'live') && started && !paused && !ended}
       <div
         bind:this={stickEl}
         class="absolute bottom-4 left-3 h-24 w-24 rounded-full sm:bottom-6 sm:left-6 sm:h-28 sm:w-28 border-2 border-white/40 bg-white/10"
@@ -685,13 +743,18 @@
       </div>
     {/if}
 
-    {#if ended && mode !== 'play'}
+    {#if ended && mode !== 'play' && mode !== 'live'}
       <div class="absolute inset-x-0 bottom-6 flex justify-center gap-2">
         {#if mode === 'highlight'}<button type="button" class="btn btn-sm btn-primary" onclick={restartHighlight}>Ver otra vez</button>{/if}
         {#if onExit}<button type="button" class="btn btn-sm btn-neutral" onclick={() => onExit?.()}>Cerrar</button>{/if}
       </div>
     {/if}
-    {#if ended && mode === 'play'}
+    {#if waiting && !ended}
+      <div class="pointer-events-none absolute inset-x-0 top-14 flex justify-center">
+        <div class="rounded-lg bg-black/75 px-4 py-2 text-sm font-semibold" role="status">Esperando al rival…</div>
+      </div>
+    {/if}
+    {#if ended && (mode === 'play' || mode === 'live')}
       <div class="absolute inset-x-0 bottom-6 flex justify-center">
         <div class="rounded-lg bg-black/80 px-5 py-3 text-center">
           <div class="text-xl font-extrabold">Final: {hud.home} - {hud.away}</div>

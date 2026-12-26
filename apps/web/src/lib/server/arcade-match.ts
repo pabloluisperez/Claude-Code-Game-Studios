@@ -388,7 +388,7 @@ export async function submitArcadeResult(args: {
   let commands: arcade.ArcadeCommand[];
   try {
     inputs = arcade.decodeInputLog(args.inputLog, arcade.maxMatchTicks(config));
-    commands = arcade.parseArcadeCommands(args.commands, config.humanSide ?? 'home', arcade.maxMatchTicks(config));
+    commands = arcade.parseArcadeCommands(args.commands, config.humanSide === 'away' ? 'away' : 'home', arcade.maxMatchTicks(config));
   } catch {
     return { ok: false, error: 'Registro de partido inválido.' };
   }

@@ -29,6 +29,7 @@ import {
   toWorld,
   widthOf,
   dirOf,
+  isHumanSide,
 } from './core.js';
 import { FORMATIONS } from './formations.js';
 import { clamp, len, lerp, norm } from './math.js';
@@ -49,7 +50,7 @@ export interface TeamCtx {
 }
 
 export const reactTicksFor = (state: ArcadeState, side: ArcadeSide): number =>
-  state.config.humanSide === side ? 10 : DIFFICULTY[state.config.difficulty].reactTicks;
+  isHumanSide(state.config, side) ? 10 : DIFFICULTY[state.config.difficulty].reactTicks;
 
 export function buildTeamCtx(state: ArcadeState): TeamCtx {
   const b = state.ball;
@@ -57,11 +58,11 @@ export function buildTeamCtx(state: ArcadeState): TeamCtx {
   const ctx: TeamCtx = { pressers: { home: new Set(), away: new Set() }, chaser: { home: null, away: null } };
   for (const side of ['home', 'away'] as const) {
     if (owner && owner.side !== side) {
-      let n = state.config.humanSide === side ? 1 : DIFFICULTY[state.config.difficulty].pressers;
-      const human = state.config.humanSide === side ? playerById(state, state.controlledId) : null;
+      let n = isHumanSide(state.config, side) ? 1 : DIFFICULTY[state.config.difficulty].pressers;
+      const human = isHumanSide(state.config, side) ? playerById(state, state.ctl[side].id) : null;
       if (human && len(human.x - b.x, human.y - b.y) < 12) n = 0; // the human is pressing
       const cands = state.players
-        .filter((p) => p.side === side && !p.sentOff && p.index !== 0 && p.id !== state.controlledId && canAct(p))
+        .filter((p) => p.side === side && !p.sentOff && p.index !== 0 && p.id !== state.ctl[side].id && canAct(p))
         .map((p) => ({ p, d: len(p.x - owner.x, p.y - owner.y) }))
         .sort((a, c) => a.d - c.d || a.p.index - c.p.index);
       for (let i = 0; i < n && i < cands.length; i++) ctx.pressers[side].add(cands[i]!.p.id);
@@ -69,11 +70,11 @@ export function buildTeamCtx(state: ArcadeState): TeamCtx {
       // Loose ball: one chaser per team (GK only inside own box).
       const inOwnBox = depthOf(state, side, b.x) < BOX_DEPTH / PITCH_LENGTH && Math.abs(b.y - GOAL_Y) < 20;
       const c = closestTo(state, b.x + b.vx * 0.3, b.y + b.vy * 0.3, (p) =>
-        p.side === side && canAct(p) && p.id !== state.controlledId && (p.index !== 0 || inOwnBox),
+        p.side === side && canAct(p) && p.id !== state.ctl[side].id && (p.index !== 0 || inOwnBox),
       );
       const pp = state.pendingPass;
       const recv = pp && pp.side === side && pp.receiver ? playerById(state, pp.receiver) : null;
-      ctx.chaser[side] = recv && canAct(recv) && recv.id !== state.controlledId ? recv.id : (c?.id ?? null);
+      ctx.chaser[side] = recv && canAct(recv) && recv.id !== state.ctl[side].id ? recv.id : (c?.id ?? null);
     }
   }
   return ctx;
@@ -268,7 +269,7 @@ function carrierAI(state: ArcadeState, p: ArcadePlayer, it: Intent): void {
   const gx = attackGoalX(state, p.side);
   const dG = len(gx - p.x, GOAL_Y - p.y);
   const prof = DIFFICULTY[state.config.difficulty];
-  const isCpuTeam = state.config.humanSide !== p.side;
+  const isCpuTeam = !isHumanSide(state.config, p.side);
 
   if (p.thinkTicks > 0) {
     p.thinkTicks--;

@@ -21,6 +21,7 @@ import {
   CHALLENGES_PER_DAY,
   activeCareerId,
 } from '$lib/server/community';
+import { liveOverview } from '$lib/server/live-match';
 
 export const load: PageServerLoad = async ({ parent, url, locals }) => {
   const { user, activePlaythrough } = await parent();
@@ -32,12 +33,13 @@ export const load: PageServerLoad = async ({ parent, url, locals }) => {
     .where(eq(playthroughs.id, activePlaythrough.id))
     .limit(1);
   const q = url.searchParams.get('q') ?? '';
-  const [followed, top, results, challenges, fans] = await Promise.all([
+  const [followed, top, results, challenges, fans, live] = await Promise.all([
     followedCareers(locals.user.id),
     ranking(25),
     q ? searchPublicCareers(q) : Promise.resolve([]),
     recentChallenges(activePlaythrough.id),
     fanCount(activePlaythrough.id),
+    liveOverview(locals.user.id),
   ]);
   return {
     hasPlaythrough: true as const,
@@ -49,6 +51,7 @@ export const load: PageServerLoad = async ({ parent, url, locals }) => {
     q,
     results,
     challenges,
+    live,
     rules: { cap: FAN_DAILY_CAP, eurK: FAN_VISIT_EUR_K, perDay: CHALLENGES_PER_DAY },
   };
 };

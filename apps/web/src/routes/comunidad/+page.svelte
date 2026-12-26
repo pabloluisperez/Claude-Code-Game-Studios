@@ -73,6 +73,46 @@
       </div>
     </section>
 
+    <section class="card bg-gradient-to-br from-red-900/40 to-base-200 ring-1 ring-red-500/30" aria-labelledby="directo">
+      <div class="card-body gap-3">
+        <h2 id="directo" class="card-title text-lg">🔴 Amistoso en directo</h2>
+        <p class="text-sm opacity-80">Tú contra otro manager, a la vez y cada uno con su equipo. Crea una sala y pásale el enlace, o entra con su código.</p>
+        <div class="flex flex-wrap gap-3">
+          <form method="POST" action="/directo?/create" class="flex items-center gap-2">
+            <select name="min" class="select select-bordered select-sm" aria-label="Duración">
+              <option value="4">4 min</option><option value="6">6 min</option><option value="10">10 min</option>
+            </select>
+            <button class="btn btn-error btn-sm">Crear sala</button>
+          </form>
+          <form method="GET" action="/directo" class="join">
+            <input name="codigo" class="input input-bordered input-sm join-item w-28 uppercase" maxlength="6" placeholder="Código" aria-label="Código de sala" />
+            <button class="btn btn-sm join-item">Unirme</button>
+          </form>
+        </div>
+        {#if data.live.invites.length > 0}
+          <ul class="space-y-1">
+            {#each data.live.invites as inv (inv.id)}
+              <li class="flex items-center gap-2 rounded-lg bg-base-100/40 px-3 py-2 text-sm">
+                <span class="flex-1"><b>{inv.hostUser}</b> ({inv.hostClub}) te invita a un amistoso de {inv.lengthMinutes} min</span>
+                <a class="btn btn-xs btn-accent" href="/directo/{inv.id}">Ver invitación</a>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        {#if data.live.recent.length > 0}
+          <ul class="text-sm space-y-0.5">
+            {#each data.live.recent as m (m.id)}
+              <li>
+                <a class="link link-hover" href="/directo/{m.id}">{m.homeName} {m.homeScore ?? '-'}–{m.awayScore ?? '-'} {m.awayName}</a>
+                {#if m.state === 'ready' || m.state === 'playing'}<span class="badge badge-xs badge-error">pendiente</span>{/if}
+                {#if m.state === 'abandoned'}<span class="opacity-60">(abandono)</span>{/if}
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
+    </section>
+
     <form method="GET" class="join w-full" role="search">
       <input class="input input-bordered join-item w-full" name="q" value={data.q} placeholder="Buscar club, manager o código" aria-label="Buscar" />
       <button class="btn join-item">Buscar</button>
@@ -168,7 +208,7 @@
         {:else}
           <div class="overflow-x-auto">
             <table class="table table-sm">
-              <thead><tr><th>#</th><th>Club</th><th>Manager</th><th>División</th><th class="text-right">ELO</th></tr></thead>
+              <thead><tr><th>#</th><th>Club</th><th class="hidden sm:table-cell">Manager</th><th class="hidden sm:table-cell">División</th><th class="text-right">ELO</th></tr></thead>
               <tbody>
                 {#each data.ranking as c, i (c.playthroughId)}
                   <tr class={c.playthroughId === data.myPlaythroughId ? 'bg-primary/10 font-semibold' : ''}>
@@ -179,8 +219,8 @@
                         {c.clubName}
                       </a>
                     </td>
-                    <td>{c.username}</td>
-                    <td>{divisionLabel[c.division] ?? c.division}</td>
+                    <td class="hidden sm:table-cell">{c.username}</td>
+                    <td class="hidden sm:table-cell">{divisionLabel[c.division] ?? c.division}</td>
                     <td class="text-right font-mono">{c.elo}</td>
                   </tr>
                 {/each}

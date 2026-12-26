@@ -223,7 +223,7 @@ export class ArcadeRenderer {
   }
 
   /** Draw `state`; `alpha` (0..1) blends from the captured previous tick. */
-  render(state: ArcadeState, alpha = 1, receiverId: string | null = null): void {
+  render(state: ArcadeState, alpha = 1, receiverId: string | null = null, controlledId?: string | null): void {
     if (!this.ready || !this.app) return;
     if (this.sprites.length === 0) this.buildSprites(state);
     const now = performance.now();
@@ -348,7 +348,8 @@ export class ArcadeRenderer {
     this.ballShadow.zIndex = by - 0.65;
 
     // Controlled player: ring at the feet (world), arrow + name above (screen).
-    const ctl = state.controlledId ? state.players.find((p) => p.id === state.controlledId) : undefined;
+    const cid = controlledId !== undefined ? controlledId : state.ctl[state.config.humanSide === 'away' ? 'away' : 'home'].id;
+    const ctl = cid ? state.players.find((p) => p.id === cid) : undefined;
     const ci = ctl ? state.players.indexOf(ctl) : -1;
     const show = !!ctl && !ctl.sentOff;
     this.marker.visible = this.ring.visible = show;

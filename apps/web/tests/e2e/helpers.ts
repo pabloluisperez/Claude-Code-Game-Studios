@@ -23,12 +23,13 @@ export async function installBot(page: Page, speed: number): Promise<void> {
   await page.evaluate((sp) => {
     const IN = { UP: 1, DOWN: 2, LEFT: 4, RIGHT: 8, PASS: 16, SHOOT: 32, SPRINT: 64 };
     type P = { id: string; x: number; y: number; side: string };
-    type S = { tick: number; half: number; controlledId: string | null; players: P[]; ball: { x: number; y: number; owner: string | null }; restart: { takerId: string } | null; config: { humanSide: string } };
+    type S = { tick: number; half: number; ctl: Record<'home' | 'away', { id: string | null }>; players: P[]; ball: { x: number; y: number; owner: string | null }; restart: { takerId: string } | null; config: { humanSide: string } };
     (window as unknown as { __arcadeSpeed: number }).__arcadeSpeed = sp;
-    (window as unknown as { __arcadeBot: (s: S) => number }).__arcadeBot = (s: S) => {
-      const me = s.players.find((p) => p.id === s.controlledId);
+    (window as unknown as { __arcadeBot: (s: S, side?: 'home' | 'away') => number }).__arcadeBot = (s: S, side?: 'home' | 'away') => {
+      const mySide = side ?? (s.config.humanSide === 'away' ? 'away' : 'home');
+      const me = s.players.find((p) => p.id === s.ctl[mySide].id);
       if (!me) return 0;
-      const dir = (s.half === 1) === (s.config.humanSide === 'home') ? 1 : -1;
+      const dir = (s.half === 1) === (mySide === 'home') ? 1 : -1;
       const gx = dir > 0 ? 105 : 0;
       const mv = (tx: number, ty: number) => {
         let m = 0;

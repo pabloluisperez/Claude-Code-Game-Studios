@@ -18,7 +18,7 @@ function openPlay(seed: string, x: number, y: number): { s: ArcadeState; me: Arc
   for (const p of s.players) if (p.side === 'home' && p !== me) p.x = 30;
   const gk = s.players.find((p) => p.side === 'away' && p.index === 0)!;
   me.x = x; me.y = y; me.fx = 1; me.fy = 0;
-  s.ball.owner = me.id; s.ball.x = x + 0.5; s.ball.y = y; s.controlledId = me.id;
+  s.ball.owner = me.id; s.ball.x = x + 0.5; s.ball.y = y; s.ctl.home.id = me.id;
   return { s, me, gk };
 }
 
@@ -68,7 +68,7 @@ describe('arcade tackling', () => {
       const me = s.players.find((p) => p.side === 'home' && p.index === 4)!;
       carrier.x = 60; carrier.y = 30; carrier.fx = -1; carrier.fy = 0;
       s.ball.owner = carrier.id; s.ball.x = 59.45; s.ball.y = 30;
-      me.x = 58.4; me.y = 30.3; s.controlledId = me.id;
+      me.x = 58.4; me.y = 30.3; s.ctl.home.id = me.id;
       // Act
       stepArcade(s, INPUT.SHOOT);
       // Assert: never a slide; often a clean steal.
@@ -108,7 +108,7 @@ describe('arcade restarts', () => {
     // The CPU must not take it for us: after the usual wait, still waiting on the human.
     for (let k = 0; k < 120; k++) stepArcade(s, 0);
     expect(s.restart?.kind).toBe('goal_kick');
-    expect(s.controlledId).toBe(keeper.id);
+    expect(s.ctl.home.id).toBe(keeper.id);
     // Act: tap PASS → short pass along the ground to a teammate.
     stepArcade(s, INPUT.RIGHT | INPUT.PASS);
     stepArcade(s, INPUT.RIGHT);
@@ -156,7 +156,7 @@ describe('arcade passing', () => {
     expect(s.ball.vz).toBeLessThan(1.5);
     const t = (fwd.x + 4 - s.ball.x) / s.ball.vx; // ball reaches receiver's x+4 later
     expect(t).toBeGreaterThan(0);
-    expect(s.controlledId).toBe(fwd.id);
+    expect(s.ctl.home.id).toBe(fwd.id);
   });
 });
 
@@ -253,7 +253,7 @@ describe('arcade keeper distribution', () => {
     s.ball.owner = null; s.ball.x = 3; s.ball.y = 34; s.ball.z = 0; s.ball.vx = -4; s.ball.vy = 0; s.ball.lastTouchSide = 'away'; s.ball.lastTouch = 'away-9';
     for (let k = 0; k < 60 && s.restart?.kind !== 'gk_hold'; k++) stepArcade(s, 0);
     expect(s.restart?.kind).toBe('gk_hold');
-    expect(s.controlledId).toBe(keeper.id);
+    expect(s.ctl.home.id).toBe(keeper.id);
     // The CPU does not distribute for us once the hold wait expires.
     for (let k = 0; k < 90; k++) stepArcade(s, 0);
     expect(s.restart?.kind).toBe('gk_hold');
@@ -278,7 +278,7 @@ describe('arcade pass preview + defensive assist', () => {
       stepArcade(s, mask);
       // Assert: control follows the pass to exactly the previewed teammate.
       expect(predicted).not.toBeNull();
-      expect(s.controlledId).toBe(predicted);
+      expect(s.ctl.home.id).toBe(predicted);
     }
   });
 
@@ -288,7 +288,7 @@ describe('arcade pass preview + defensive assist', () => {
     const carrier = s.players.find((p) => p.side === 'away' && p.index === 10)!;
     const me = s.players.find((p) => p.side === 'home' && p.index === 3)!;
     carrier.x = 40; carrier.y = 30; s.ball.owner = carrier.id; s.ball.x = 39.5; s.ball.y = 30;
-    me.x = 30; me.y = 30; s.controlledId = me.id; s.switchCooldown = 999;
+    me.x = 30; me.y = 30; s.ctl.home.id = me.id; s.ctl.home.switchCooldown = 999;
     const d0 = Math.hypot(carrier.x - me.x, carrier.y - me.y);
     for (let k = 0; k < 40; k++) stepArcade(s, 0);
     expect(Math.hypot(carrier.x - me.x, carrier.y - me.y)).toBeLessThan(d0 - 2);

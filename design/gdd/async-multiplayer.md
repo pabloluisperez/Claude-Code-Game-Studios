@@ -60,3 +60,17 @@ Arcade engine (ADR-034), WorldState (`financial_balance`, `fan_attendance`),
 - Recargar un reto empezado = derrota 3–0; un reto terminado redirige al resultado.
 - El retado ve el reto y puede devolverlo.
 - Cubierto por `apps/web/tests/community.test.ts` y `apps/web/tests/e2e/community.spec.ts`.
+
+## Live 1v1 (amistoso en directo) — ADR-036
+- **Rules**: host creates a room from Comunidad (4/6/10 min) or invites a
+  public club from its profile; shares link/code; the guest accepts; both
+  press "¡Saltar al campo!". Host plays at home in his stadium. No pause, no
+  substitutions in v1. Leaving > 20 s (disconnect or frozen tab) = 0–3 loss.
+  Reconnecting within 20 s resumes exactly where the match is.
+- **Effects**: none on careers, no ELO; the result and replay stay in the room.
+- **Tuning**: `LIVE_INPUT_DELAY` 6 ticks (range 3–10), `LIVE_RECONNECT_MS`
+  20 000 (10 000–60 000), `LIVE_FORFEIT_GOALS` 3 — `packages/shared/src/types/live.ts`.
+- **Acceptance**: two browsers play the same match (identical fingerprints),
+  a rejoin resumes, both see the server's score, the replay plays both logs —
+  `apps/web/tests/e2e/live.spec.ts`, `apps/api/tests/live/room.test.ts`,
+  `packages/shared/tests/arcade/arcade_live_test.test.ts`.

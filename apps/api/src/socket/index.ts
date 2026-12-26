@@ -11,6 +11,7 @@ import { validateSessionToken } from '../auth/session.js';
 import { logger } from '../lib/logger.js';
 import { defaultNamespace } from './namespaces/default.js';
 import { matchNamespace } from './namespaces/match.js';
+import { liveNamespace } from './namespaces/live.js';
 
 /**
  * Accepts the union returned by @hono/node-server's `serve()` (Server | Http2Server).
@@ -42,5 +43,6 @@ export function createSocketServer(httpServer: HttpServer | Http2Server) {
 
   defaultNamespace(io);
   matchNamespace(io);
+  liveNamespace(io as unknown as Server);
   return io;
 }

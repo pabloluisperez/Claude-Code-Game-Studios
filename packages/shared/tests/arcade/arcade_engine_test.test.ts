@@ -129,7 +129,7 @@ describe('arcade human control', () => {
   it('test_kickoff_taker_is_human_controlled_and_pass_releases_ball', () => {
     const s = createArcadeMatch(makeConfig('h', 60, 60, { humanSide: 'home' }));
     expect(s.restart?.kind).toBe('kickoff');
-    expect(s.controlledId).toBe(s.restart?.takerId);
+    expect(s.ctl.home.id).toBe(s.restart?.takerId);
     for (let i = 0; i < 70; i++) stepArcade(s, 0); // wait out the restart delay
     stepArcade(s, INPUT.PASS | INPUT.DOWN);
     stepArcade(s, INPUT.DOWN); // release = tap pass

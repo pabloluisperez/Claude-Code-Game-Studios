@@ -88,8 +88,12 @@ export function teamOf(state: ArcadeState, side: ArcadeSide): ArcadePlayer[] {
   return state.players.filter((p) => p.side === side && !p.sentOff);
 }
 
+/** Is this side driven by a human (single-player side, or either side in live 1v1)? */
+export const isHumanSide = (config: { humanSide: ArcadeSide | 'both' | null }, side: ArcadeSide): boolean =>
+  config.humanSide === side || config.humanSide === 'both';
+
 export const isHuman = (state: ArcadeState, p: ArcadePlayer): boolean =>
-  state.config.humanSide === p.side && state.controlledId === p.id;
+  isHumanSide(state.config, p.side) && state.ctl[p.side].id === p.id;
 
 export function emit(state: ArcadeState, e: Omit<ArcadeEvent, 'tick' | 'minute'>): void {
   state.events.push({ ...e, tick: state.tick, minute: Math.max(1, matchMinute(state)) });
@@ -121,7 +125,7 @@ export function pressureFactor(state: ArcadeState, p: ArcadePlayer): number {
 }
 
 export function cpuErrorMult(state: ArcadeState, p: ArcadePlayer): number {
-  return state.config.humanSide === p.side ? 1 : DIFFICULTY[state.config.difficulty].errorMult;
+  return isHumanSide(state.config, p.side) ? 1 : DIFFICULTY[state.config.difficulty].errorMult;
 }
 
 /** Release the ball from `p` with velocity (dir * speed) + lift. */
@@ -214,7 +218,7 @@ export function passTo(state: ArcadeState, p: ArcadePlayer, tx: number, ty: numb
     lerp(PASS_ERROR_WORST, PASS_ERROR_BEST, p.attrs.passing) *
     pressureFactor(state, p) *
     cpuErrorMult(state, p) *
-    (state.config.humanSide === p.side ? HUMAN_PASS_ERROR_MULT : 1) *
+    (isHumanSide(state.config, p.side) ? HUMAN_PASS_ERROR_MULT : 1) *
     (1 + d / 60);
   const [ex, ey] = rotateSmall(dx, dy, clamp(noise(state) * sigma, -0.6, 0.6));
   if (lofted) {

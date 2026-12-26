@@ -94,7 +94,8 @@ export interface ArcadeConfig {
   readonly home: ArcadeTeamInput;
   readonly away: ArcadeTeamInput;
   /** Which side the human controls (null = CPU vs CPU, e.g. highlights). */
-  readonly humanSide: ArcadeSide | null;
+  /** Human-controlled side; 'both' = live 1v1 (one human per side, ADR-036); null = CPU vs CPU. */
+  readonly humanSide: ArcadeSide | 'both' | null;
   readonly difficulty: ArcadeDifficulty;
   /** Real-time seconds per half. */
   readonly halfSeconds: number;
@@ -253,6 +254,19 @@ export interface ArcadeStats {
   corners: number;
 }
 
+/** One human's control state. */
+export interface ArcadeHumanCtl {
+  /** Controlled player id (null if none assigned). */
+  id: string | null;
+  /** Ticks holding PASS / SHOOT (charge). */
+  passHold: number;
+  shootHold: number;
+  /** Previous tick's mask (edge detection). */
+  prevMask: number;
+  /** Ticks since last auto-switch (switch throttle). */
+  switchCooldown: number;
+}
+
 export interface ArcadeState {
   readonly config: ArcadeConfig;
   tick: number;
@@ -266,15 +280,8 @@ export interface ArcadeState {
   players: ArcadePlayer[];
   ball: ArcadeBall;
   restart: ArcadeRestart | null;
-  /** Human-controlled player id (null if no human or none assigned). */
-  controlledId: string | null;
-  /** Ticks the human has been holding PASS / SHOOT (charge). */
-  passHold: number;
-  shootHold: number;
-  /** Previous tick's human mask (edge detection). */
-  prevMask: number;
-  /** Ticks since last auto-switch (switch throttle). */
-  switchCooldown: number;
+  /** Per-side human control state (only the human side(s) use theirs). */
+  ctl: Record<ArcadeSide, ArcadeHumanCtl>;
   rng: number;
   events: ArcadeEvent[];
   stats: { home: ArcadeStats; away: ArcadeStats };

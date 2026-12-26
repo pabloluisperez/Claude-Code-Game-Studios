@@ -71,3 +71,45 @@ export const ghostChallenges = pgTable(
     byTarget: index('ghost_challenges_by_target').on(t.targetPlaythroughId, t.createdAt),
   }),
 );
+
+/**
+ * Live 1v1 friendly (ADR-036). The host creates a room (optionally inviting
+ * one user); the guest joins; both XIs are frozen into `config` (humanSide
+ * 'both', host at home in his stadium). The /live socket namespace relays
+ * inputs in lockstep, steps its own engine and stores both input logs + the
+ * official score. No effect on either career.
+ * state: waiting → ready (guest joined) → playing → completed | abandoned | cancelled.
+ */
+export const liveMatches = pgTable(
+  'live_matches',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    code: text('code').notNull().unique(),
+    hostUserId: uuid('host_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    hostPlaythroughId: uuid('host_playthrough_id')
+      .notNull()
+      .references(() => playthroughs.id, { onDelete: 'cascade' }),
+    guestUserId: uuid('guest_user_id').references(() => users.id, { onDelete: 'cascade' }),
+    guestPlaythroughId: uuid('guest_playthrough_id').references(() => playthroughs.id, { onDelete: 'cascade' }),
+    /** Only this user may join (invite from a profile); null = anyone with the link. */
+    invitedUserId: uuid('invited_user_id').references(() => users.id, { onDelete: 'cascade' }),
+    lengthMinutes: integer('length_minutes').notNull().default(4),
+    config: jsonb('config'),
+    state: text('state').notNull().default('waiting'),
+    homeLog: text('home_log'),
+    awayLog: text('away_log'),
+    homeScore: integer('home_score'),
+    awayScore: integer('away_score'),
+    forfeitSide: text('forfeit_side'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+  },
+  (t) => ({
+    byHost: index('live_matches_by_host').on(t.hostUserId, t.createdAt),
+    byGuest: index('live_matches_by_guest').on(t.guestUserId, t.createdAt),
+    byInvited: index('live_matches_by_invited').on(t.invitedUserId, t.state),
+  }),
+);

@@ -100,8 +100,11 @@ export function parseArcadeCommands(raw: unknown, humanSide: ArcadeSide, maxTick
   });
 }
 
-/** Run a full match (CPU fills any missing input with 0). */
-export function runArcade(config: ArcadeConfig, inputs: ArrayLike<number> | null, commands: readonly ArcadeCommand[] = []): ArcadeResult {
+/**
+ * Run a full match (CPU fills any missing input with 0). Live 1v1
+ * (`humanSide: 'both'`): `inputs` is home's log and `inputs2` away's.
+ */
+export function runArcade(config: ArcadeConfig, inputs: ArrayLike<number> | null, commands: readonly ArcadeCommand[] = [], inputs2: ArrayLike<number> | null = null): ArcadeResult {
   const state = createArcadeMatch(config);
   const cap = maxMatchTicks(config);
   let i = 0;
@@ -109,7 +112,7 @@ export function runArcade(config: ArcadeConfig, inputs: ArrayLike<number> | null
   while (state.phase !== 'fulltime' && i < cap) {
     // Manager commands apply right before the step of their tick (same as the client).
     while (c < commands.length && commands[c]!.tick <= state.tick) applyArcadeCommand(state, commands[c++]!);
-    stepArcade(state, inputs ? (inputs[i] ?? 0) : 0);
+    stepArcade(state, inputs ? (inputs[i] ?? 0) : 0, inputs2 ? (inputs2[i] ?? 0) : 0);
     i++;
   }
   return resultOf(state);

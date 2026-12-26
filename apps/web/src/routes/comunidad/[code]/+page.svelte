@@ -81,6 +81,11 @@
               </select>
               <button class="btn btn-accent btn-sm" disabled={busy}>{busy ? 'Preparando…' : '¡Retar!'}</button>
             </form>
+            <form method="POST" action="/directo?/create" class="flex items-center gap-2 border-t border-base-300 pt-2">
+              <input type="hidden" name="invite" value={c.code} />
+              <input type="hidden" name="min" value={minutes} />
+              <button class="btn btn-error btn-sm">🔴 Invitar a amistoso en directo</button>
+            </form>
           {:else}
             <p class="text-sm opacity-70">Necesitas una carrera para retar.</p>
           {/if}
