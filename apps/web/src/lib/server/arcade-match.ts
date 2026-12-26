@@ -260,7 +260,7 @@ export function configFromRow(row: SessionRow): ArcadeConfig {
  * neglecting the pitch or the fans shows on match day. AI venues (no world
  * state of their own) scale with the club's strength.
  */
-async function stadiumAmbience(playthroughId: string, userClubId: string, homeClubId: string): Promise<{ crowd: number; pitch: number }> {
+export async function stadiumAmbience(playthroughId: string, userClubId: string, homeClubId: string): Promise<{ crowd: number; pitch: number }> {
   const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
   if (homeClubId === userClubId) {
     const [pt] = await db.select({ ws: worldSnapshots.worldState }).from(worldSnapshots).where(eq(worldSnapshots.playthroughId, playthroughId)).orderBy(desc(worldSnapshots.week)).limit(1);

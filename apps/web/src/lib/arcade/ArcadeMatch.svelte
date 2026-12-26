@@ -318,15 +318,17 @@
       else { renderer?.render(drawGhost()); return; }
     }
     if (started && !paused && !ended) {
-      acc += dt * speed;
+      // Dev-only fast-forward for E2E tests (never in production builds).
+      const devSpeed = import.meta.env.DEV ? ((window as unknown as { __arcadeSpeed?: number }).__arcadeSpeed ?? 1) : 1;
+      acc += dt * speed * devSpeed;
       let n = 0;
-      while (acc >= STEP_MS && n < MAX_CATCHUP && !ended) {
+      while (acc >= STEP_MS && n < MAX_CATCHUP * devSpeed && !ended) {
         doStep();
         acc -= STEP_MS;
         n++;
         finishIfDone();
       }
-      if (n === MAX_CATCHUP) acc = 0;
+      if (n >= MAX_CATCHUP * devSpeed) acc = 0;
       processEvents();
       updateHud();
       if (mode !== 'highlight' && !replayDone && goalAbs >= 0 && st.phase === 'goal' && total - goalAbs >= 90) startReplay();
