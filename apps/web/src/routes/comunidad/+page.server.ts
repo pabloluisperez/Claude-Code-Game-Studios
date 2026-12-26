@@ -20,6 +20,7 @@ import {
   FAN_VISIT_EUR_K,
   CHALLENGES_PER_DAY,
   activeCareerId,
+  markCommunitySeen,
 } from '$lib/server/community';
 import { liveOverview } from '$lib/server/live-match';
 
@@ -41,8 +42,11 @@ export const load: PageServerLoad = async ({ parent, url, locals }) => {
     fanCount(activePlaythrough.id),
     liveOverview(locals.user.id),
   ]);
+  // Everything received before now is 'seen'; items newer than the previous mark get a 'Nuevo' tag.
+  const seenBefore = await markCommunitySeen(activePlaythrough.id);
   return {
     hasPlaythrough: true as const,
+    seenBefore: seenBefore?.toISOString() ?? null,
     me: { isPublic: me?.isPublic ?? false, code: me?.code ?? null, elo: me?.elo ?? 1000, fans },
     myPlaythroughId: activePlaythrough.id,
     myUserId: locals.user.id,

@@ -373,6 +373,7 @@ export async function recentChallenges(playthroughId: string, limit = 15) {
       eloDelta: ghostChallenges.eloDelta,
       defenderEloDelta: ghostChallenges.defenderEloDelta,
       createdAt: ghostChallenges.createdAt,
+      completedAt: ghostChallenges.completedAt,
       challengerPlaythroughId: ghostChallenges.challengerPlaythroughId,
       targetPlaythroughId: ghostChallenges.targetPlaythroughId,
       config: ghostChallenges.config,
@@ -433,4 +434,28 @@ export async function rankingByOnlineFans(limit = 50): Promise<Array<CareerRef &
     .orderBy(desc(n), desc(playthroughs.eloRating))
     .limit(limit);
   return rows as Array<CareerRef & { onlineFans: number }>;
+}
+
+/**
+ * Community notifications for the nav badge: challenges received since the
+ * last visit to /comunidad, live invitations waiting, and own rooms whose
+ * rival already joined (waiting for us to jump in).
+ */
+export async function communityPending(userId: string, playthroughId: string): Promise<number> {
+  const res = await db.execute<{ n: number }>(sql`
+    SELECT
+      (SELECT COUNT(*) FROM ghost_challenges g, playthroughs p
+         WHERE p.id = ${playthroughId} AND g.target_playthrough_id = p.id
+           AND g.state IN ('completed', 'forfeit')
+           AND g.completed_at > COALESCE(p.community_seen_at, '-infinity'::timestamptz))
+    + (SELECT COUNT(*) FROM live_matches WHERE invited_user_id = ${userId} AND state = 'waiting')
+    + (SELECT COUNT(*) FROM live_matches WHERE host_user_id = ${userId} AND state = 'ready') AS n`);
+  return Number(res.rows[0]?.n ?? 0);
+}
+
+/** Mark /comunidad as seen; returns the previous mark (to flag new items). */
+export async function markCommunitySeen(playthroughId: string): Promise<Date | null> {
+  const [prev] = await db.select({ at: playthroughs.communitySeenAt }).from(playthroughs).where(eq(playthroughs.id, playthroughId)).limit(1);
+  await db.update(playthroughs).set({ communitySeenAt: new Date() }).where(eq(playthroughs.id, playthroughId));
+  return prev?.at ?? null;
 }

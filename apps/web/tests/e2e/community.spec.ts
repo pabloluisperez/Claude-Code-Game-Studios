@@ -71,11 +71,16 @@ test('test_community_visit_fan_and_ghost_challenge_flow', async ({ browser }) =>
   await b.getByRole('button', { name: /retar!/i }).click();
   await expect(b.getByRole('alert')).toContainText(/ya has retado hoy/i);
 
-  // ── A sees the challenge and can return it ─────────────────────
+  // ── A gets a nav badge, then sees the challenge (tagged new) and can return it ──
+  await a.goto('/dashboard');
+  await expect(a.getByRole('link', { name: /comunidad/i }).locator('.badge')).toHaveText('1');
   await a.goto('/comunidad');
   await expect(a.getByText(/te retó/i)).toBeVisible();
+  await expect(a.getByText('Nuevo', { exact: true })).toBeVisible();
   await expect(a.getByRole('link', { name: /devolver/i })).toBeVisible();
   await expect(a.locator('table').getByText(/\d{3,4}/).first()).toBeVisible();
+  await a.goto('/dashboard');
+  await expect(a.getByRole('link', { name: /comunidad/i }).locator('.badge')).toHaveCount(0);
 
   await ctxA.close();
   await ctxB.close();

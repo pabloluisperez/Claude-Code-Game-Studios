@@ -181,6 +181,7 @@
               {#each data.challenges as r (r.id)}
                 <li class="flex items-center gap-2">
                   <span class="badge badge-sm {r.sent ? 'badge-info' : 'badge-warning'}">{r.sent ? 'Retaste' : 'Te retó'}</span>
+                  {#if !r.sent && r.completedAt && (!data.seenBefore || new Date(r.completedAt) > new Date(data.seenBefore))}<span class="badge badge-xs badge-accent">Nuevo</span>{/if}
                   <a class="link link-hover flex-1 min-w-0 truncate" href="/comunidad/reto/{r.id}">
                     {r.homeName} {r.homeScore ?? '-'}–{r.awayScore ?? '-'} {r.awayName}
                     {#if r.state === 'forfeit'}<span class="opacity-60">(abandono)</span>{/if}

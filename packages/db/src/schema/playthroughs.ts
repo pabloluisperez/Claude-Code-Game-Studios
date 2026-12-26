@@ -40,6 +40,8 @@ export const playthroughs = pgTable('playthroughs', {
   isPublic: boolean('is_public').notNull().default(false),
   publicCode: text('public_code').unique(),
   eloRating: integer('elo_rating').notNull().default(1000),
+  /** Last time the user opened /comunidad (challenges/invites after it are 'new'). */
+  communitySeenAt: timestamp('community_seen_at', { withTimezone: true }),
   /**
    * Day position within the season (0..265 for a 38-week season + buffer).
    *
