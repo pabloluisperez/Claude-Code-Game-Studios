@@ -616,3 +616,6 @@ export {
   getLibrary,
 } from './sim/narrative/library.js';
 export type { TemplateGroupRegistry } from './sim/narrative/library.js';
+
+// Arcade match engine (ADR-034) — real-time playable matches + highlights.
+export * as arcade from './sim/arcade/index.js';

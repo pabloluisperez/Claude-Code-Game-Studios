@@ -1,0 +1,1008 @@
+/**
+ * Arcade match engine — rules + physics step (ADR-034).
+ *
+ *   const s = createArcadeMatch(config);
+ *   while (s.phase !== 'fulltime') stepArcade(s, humanMask);
+ *
+ * `stepArcade` mutates the state in place (60 ticks/s, allocation-light) and
+ * is fully deterministic: the only randomness is the mulberry32 stream stored
+ * in `state.rng`. Feed the same masks and you get the same match.
+ */
+
+import {
+  ACCEL_MAX,
+  ACCEL_MIN,
+  AFTERTOUCH_ACCEL,
+  AFTERTOUCH_LIFT,
+  BALL_AIR_DRAG,
+  BALL_BOUNCE,
+  BALL_GROUND_FRICTION,
+  BALL_RADIUS,
+  BALL_ROLL_DECEL,
+  CONTROL_RADIUS,
+  DIFFICULTY,
+  DOWN_TICKS,
+  DRIBBLE_OFFSET,
+  DT,
+  ENERGY_DRAIN_RUN,
+  ENERGY_DRAIN_SPRINT,
+  ENERGY_RECOVER,
+  FOUL_YELLOW_BASE,
+  GK_HOLD_TICKS,
+  GK_REACT_MAX_TICKS,
+  GK_REACT_MIN_TICKS,
+  GOAL_CELEBRATION_TICKS,
+  GOAL_DEPTH,
+  GOAL_HEIGHT,
+  GRAVITY,
+  HALFTIME_TICKS,
+  HEADER_HEIGHT,
+  PASS_ASSIST_COS,
+  PASS_HOLD_TICKS_MAX,
+  PASS_TAP_TICKS,
+  PITCH_LENGTH,
+  PITCH_WIDTH,
+  POST_RADIUS,
+  RESTART_HUMAN_TIMEOUT,
+  RESTART_WAIT_TICKS,
+  SHOT_AIM_ASSIST,
+  SHOT_CHARGE_TICKS,
+  SIX_DEPTH,
+  SLIDE_REACH,
+  SLIDE_RECOVER_TICKS,
+  SLIDE_SPEED,
+  SLIDE_TICKS,
+  STANDING_TACKLE_EVERY,
+  STANDING_TACKLE_REACH,
+  TICK_RATE,
+  TRAP_HEIGHT,
+  TRAP_SPEED_MAX,
+  TRAP_SPEED_MIN,
+  BOX_DEPTH,
+  BOX_WIDTH,
+} from './constants.js';
+import { attackGoalX, canAct, closestTo, depthOf, dirOf, emit, GOAL_Y, kickBall, maxSpeed, other, ownGoalX, passTo, playerById, POST_HI, POST_LO, rand, shootAt, toWorld, noise } from './core.js';
+import { bestPass, buildTeamCtx, cpuIntent, cpuShoot, cpuTakeRestart, reactTicksFor, type Intent } from './ai.js';
+import { deriveArcadeAttrs } from './attributes.js';
+import { FORMATIONS } from './formations.js';
+import { clamp, hashSeed, len, lerp, norm } from './math.js';
+import { INPUT, type ArcadeConfig, type ArcadePlayer, type ArcadeSide, type ArcadeState, type ArcadeStats, type RestartKind } from './types.js';
+
+const emptyStats = (): ArcadeStats => ({
+  shots: 0,
+  onTarget: 0,
+  possessionTicks: 0,
+  passes: 0,
+  passesCompleted: 0,
+  tackles: 0,
+  fouls: 0,
+  corners: 0,
+});
+
+/** Create a fresh match ready for kick-off (home kicks off). */
+export function createArcadeMatch(config: ArcadeConfig): ArcadeState {
+  for (const t of [config.home, config.away]) {
+    if (t.players.length !== 11) throw new Error(`arcade: ${t.name} needs 11 starters (got ${t.players.length})`);
+  }
+  const players: ArcadePlayer[] = [];
+  for (const side of ['home', 'away'] as const) {
+    const team = side === 'home' ? config.home : config.away;
+    const bonus = config.humanSide && config.humanSide !== side ? DIFFICULTY[config.difficulty].attrBonus : 0;
+    team.players.forEach((pi, index) => {
+      players.push({
+        id: pi.id,
+        name: pi.name,
+        number: pi.number,
+        role: index === 0 ? 'GK' : pi.role === 'GK' ? 'DEF' : pi.role,
+        side,
+        index,
+        attrs: deriveArcadeAttrs(pi, bonus),
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        fx: 1,
+        fy: 0,
+        energy: 1,
+        action: 'run',
+        actionTicks: 0,
+        ax: 0,
+        ay: 0,
+        sentOff: false,
+        yellow: 0,
+        noTouchTicks: 0,
+        thinkTicks: 0,
+        tx: 0,
+        ty: 0,
+      });
+    });
+  }
+  const state: ArcadeState = {
+    config,
+    tick: 0,
+    half: 1,
+    halfTick: 0,
+    halfTicks: Math.max(60, Math.round(config.halfSeconds * TICK_RATE)),
+    phase: 'restart',
+    phaseTicks: 0,
+    score: { home: 0, away: 0 },
+    players,
+    ball: {
+      x: PITCH_LENGTH / 2,
+      y: PITCH_WIDTH / 2,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      owner: null,
+      lastTouch: null,
+      lastTouchSide: null,
+      aftertouchTicks: 0,
+      kdx: 1,
+      kdy: 0,
+      shotBy: null,
+      kickedBy: null,
+      prevKickedBy: null,
+      humanKick: false,
+    },
+    restart: null,
+    controlledId: null,
+    passHold: 0,
+    shootHold: 0,
+    prevMask: 0,
+    switchCooldown: 0,
+    rng: hashSeed(config.seed),
+    events: [],
+    stats: { home: emptyStats(), away: emptyStats() },
+    attackingSide: 'home',
+    pendingPass: null,
+  };
+  setupKickoff(state, 'home');
+  emit(state, { type: 'kickoff', side: 'home', playerId: null });
+  return state;
+}
+
+// ── Restarts ─────────────────────────────────────────────────────────────────
+
+function setupKickoff(state: ArcadeState, side: ArcadeSide): void {
+  for (const p of state.players) {
+    if (p.sentOff) continue;
+    const team = p.side === 'home' ? state.config.home : state.config.away;
+    const slot = FORMATIONS[team.formation][p.index] ?? FORMATIONS[team.formation][1]!;
+    const depth = Math.min(slot.def[0] * 1.05, 0.46);
+    const [x, y] = toWorld(state, p.side, depth, slot.def[1]);
+    p.x = x;
+    p.y = y;
+    p.vx = p.vy = 0;
+    p.action = 'run';
+    p.actionTicks = 0;
+    p.fx = dirOf(state, p.side);
+    p.fy = 0;
+  }
+  // Taker: the most advanced forward of the kicking side.
+  const mates = state.players.filter((p) => p.side === side && !p.sentOff && p.index !== 0);
+  const taker = mates.reduce((a, b) => (depthOf(state, side, b.x) > depthOf(state, side, a.x) ? b : a));
+  startRestart(state, 'kickoff', side, PITCH_LENGTH / 2, PITCH_WIDTH / 2, taker);
+}
+
+function startRestart(state: ArcadeState, kind: RestartKind, side: ArcadeSide, x: number, y: number, taker: ArcadePlayer): void {
+  const b = state.ball;
+  b.x = clamp(x, 0, PITCH_LENGTH);
+  b.y = clamp(y, 0, PITCH_WIDTH);
+  b.z = 0;
+  b.vx = b.vy = b.vz = 0;
+  b.owner = taker.id;
+  b.aftertouchTicks = 0;
+  b.shotBy = null;
+  b.humanKick = false;
+  const dir = dirOf(state, side);
+  const [ux, uy] = kind === 'throw_in' ? [0, b.y < 1 ? 1 : -1] : norm(attackGoalX(state, side) - b.x, GOAL_Y - b.y);
+  taker.x = b.x - (kind === 'throw_in' ? 0 : ux * 0.6);
+  taker.y = b.y - (kind === 'throw_in' ? uy * 0.3 : uy * 0.6);
+  taker.vx = taker.vy = 0;
+  taker.fx = kind === 'kickoff' ? dir : ux;
+  taker.fy = kind === 'kickoff' ? 0 : uy;
+  taker.action = 'run';
+  taker.actionTicks = 0;
+  const isHumanTaker = state.config.humanSide === side && taker.index !== 0;
+  if (isHumanTaker) state.controlledId = taker.id;
+  const wait = kind === 'gk_hold' ? GK_HOLD_TICKS : kind === 'penalty' ? 90 : kind === 'kickoff' ? 60 : RESTART_WAIT_TICKS;
+  state.restart = { kind, side, takerId: taker.id, x: b.x, y: b.y, wait, timeout: RESTART_HUMAN_TIMEOUT };
+  state.phase = 'restart';
+  state.phaseTicks = 0;
+  state.passHold = 0;
+  state.shootHold = 0;
+  state.attackingSide = side;
+  state.pendingPass = null;
+  if (kind === 'penalty') {
+    // Everyone except taker + defending keeper leaves the box.
+    const gx = attackGoalX(state, side);
+    for (const p of state.players) {
+      if (p.sentOff || p === taker) continue;
+      if (p.side !== side && p.index === 0) {
+        p.x = gx - dir * 0.3;
+        p.y = GOAL_Y;
+        p.vx = p.vy = 0;
+        p.thinkTicks = 0;
+        continue;
+      }
+      if (Math.abs(p.x - gx) < BOX_DEPTH + 2 && Math.abs(p.y - GOAL_Y) < BOX_WIDTH / 2 + 1) {
+        p.x = gx - dir * (BOX_DEPTH + 3 + (p.index % 4));
+      }
+    }
+  }
+  if (kind === 'corner' || kind === 'throw_in' || kind === 'goal_kick' || kind === 'penalty') {
+    emit(state, { type: kind, side, playerId: taker.id, x: b.x, y: b.y });
+  }
+  if (kind === 'corner') state.stats[side].corners++;
+}
+
+/** Restart taken: back to open play. */
+function endRestart(state: ArcadeState): void {
+  state.restart = null;
+  state.phase = 'play';
+  state.phaseTicks = 0;
+}
+
+function awardOut(state: ArcadeState): void {
+  const b = state.ball;
+  const last = b.lastTouchSide ?? 'home';
+  if (b.y < 0 || b.y > PITCH_WIDTH) {
+    const side = other(last);
+    const y = b.y < 0 ? 0.2 : PITCH_WIDTH - 0.2;
+    const x = clamp(b.x, 1, PITCH_LENGTH - 1);
+    const taker = closestTo(state, x, y, (p) => p.side === side && p.index !== 0 && canAct(p)) ?? closestTo(state, x, y, (p) => p.side === side)!;
+    startRestart(state, 'throw_in', side, x, y, taker);
+    return;
+  }
+  // Over a goal line, not a goal.
+  const atX = b.x < 0 ? 0 : PITCH_LENGTH;
+  const defending: ArcadeSide = ownGoalX(state, 'home') === atX ? 'home' : 'away';
+  if (last === defending) {
+    const side = other(defending);
+    const y = b.y < GOAL_Y ? 0.4 : PITCH_WIDTH - 0.4;
+    const x = atX === 0 ? 0.4 : PITCH_LENGTH - 0.4;
+    const taker = closestTo(state, x, y, (p) => p.side === side && p.index !== 0 && canAct(p))!;
+    startRestart(state, 'corner', side, x, y, taker);
+  } else {
+    const gk = state.players.find((p) => p.side === defending && p.index === 0)!;
+    const x = atX === 0 ? SIX_DEPTH : PITCH_LENGTH - SIX_DEPTH;
+    const y = b.y < GOAL_Y ? GOAL_Y - 4 : GOAL_Y + 4;
+    startRestart(state, 'goal_kick', defending, x, y, gk);
+  }
+}
+
+function scoreGoal(state: ArcadeState, scoringSide: ArcadeSide): void {
+  const b = state.ball;
+  state.score[scoringSide]++;
+  const scorer = playerById(state, b.lastTouch);
+  const ownGoal = scorer ? scorer.side !== scoringSide : false;
+  const assist = !ownGoal && b.prevKickedBy && b.prevKickedBy !== b.lastTouch ? playerById(state, b.prevKickedBy) : null;
+  emit(state, {
+    type: 'goal',
+    side: scoringSide,
+    playerId: scorer?.id ?? null,
+    assistId: assist && assist.side === scoringSide ? assist.id : null,
+    x: b.x,
+    y: b.y,
+  });
+  if (b.shotBy === scoringSide) state.stats[scoringSide].onTarget++;
+  if (scorer && !ownGoal) {
+    scorer.action = 'celebrate';
+    scorer.actionTicks = GOAL_CELEBRATION_TICKS;
+  }
+  b.owner = null;
+  state.phase = 'goal';
+  state.phaseTicks = 0;
+  state.restart = null;
+}
+
+function foul(state: ArcadeState, offender: ArcadePlayer, victim: ArcadePlayer, fromBehind: boolean): void {
+  emit(state, { type: 'foul', side: offender.side, playerId: offender.id, x: victim.x, y: victim.y });
+  state.stats[offender.side].fouls++;
+  victim.action = 'down';
+  victim.actionTicks = DOWN_TICKS;
+  // Discipline — aggression + reckless (from behind) raise the odds.
+  const straightRed = fromBehind && rand(state) < 0.04 + offender.attrs.aggression * 0.06;
+  const yellow = rand(state) < FOUL_YELLOW_BASE + offender.attrs.aggression * 0.15 + (fromBehind ? 0.25 : 0);
+  if (straightRed || (yellow && offender.yellow >= 1)) {
+    if (yellow) offender.yellow++;
+    offender.sentOff = true;
+    offender.x = -10;
+    offender.y = -10;
+    emit(state, { type: 'red_card', side: offender.side, playerId: offender.id });
+    if (state.controlledId === offender.id) state.controlledId = null;
+  } else if (yellow) {
+    offender.yellow++;
+    emit(state, { type: 'yellow_card', side: offender.side, playerId: offender.id });
+  }
+  const side = victim.side;
+  const gx = attackGoalX(state, side);
+  const inBox = Math.abs(victim.x - gx) < BOX_DEPTH && Math.abs(victim.y - GOAL_Y) < BOX_WIDTH / 2;
+  if (inBox) {
+    const shooter = state.players
+      .filter((p) => p.side === side && !p.sentOff && p.index !== 0)
+      .reduce((a, c) => (c.attrs.shooting > a.attrs.shooting ? c : a));
+    startRestart(state, 'penalty', side, gx - dirOf(state, side) * 11, GOAL_Y, shooter);
+  } else {
+    startRestart(state, 'free_kick', side, victim.x, victim.y, victim.action === 'down' ? nearestFit(state, victim) : victim);
+  }
+}
+
+function nearestFit(state: ArcadeState, victim: ArcadePlayer): ArcadePlayer {
+  return closestTo(state, victim.x, victim.y, (p) => p.side === victim.side && p.index !== 0 && p.id !== victim.id && canAct(p)) ?? victim;
+}
+
+// ── Human input ──────────────────────────────────────────────────────────────
+
+function inputDir(mask: number): [number, number] {
+  let x = 0;
+  let y = 0;
+  if (mask & INPUT.LEFT) x -= 1;
+  if (mask & INPUT.RIGHT) x += 1;
+  if (mask & INPUT.UP) y -= 1;
+  if (mask & INPUT.DOWN) y += 1;
+  return norm(x, y);
+}
+
+function pickControlled(state: ArcadeState, side: ArcadeSide, exclude: string | null): ArcadePlayer | null {
+  const b = state.ball;
+  return closestTo(state, b.x + b.vx * 0.25, b.y + b.vy * 0.25, (p) => p.side === side && p.index !== 0 && canAct(p) && p.id !== exclude);
+}
+
+function humanPass(state: ArcadeState, p: ArcadePlayer, mask: number, hold: number): void {
+  let [cx, cy] = inputDir(mask);
+  if (cx === 0 && cy === 0) {
+    cx = p.fx;
+    cy = p.fy;
+  }
+  const lofted = hold > PASS_TAP_TICKS;
+  const power = clamp(hold / PASS_HOLD_TICKS_MAX, 0, 1);
+  const opt = bestPass(state, p, cx, cy, PASS_ASSIST_COS);
+  if (opt) {
+    passTo(state, p, opt.x, opt.y, lofted, lofted ? lerp(0.85, 1.15, power) : 1, opt.target.id);
+    state.controlledId = opt.target.id; // Sensible-style: control follows the pass
+  } else {
+    const d = lofted ? 18 + 26 * power : 14;
+    passTo(state, p, p.x + cx * d, p.y + cy * d, lofted);
+  }
+  state.ball.humanKick = true;
+}
+
+function humanShoot(state: ArcadeState, p: ArcadePlayer, mask: number, power: number): void {
+  let [dx, dy] = inputDir(mask);
+  if (dx === 0 && dy === 0) {
+    dx = p.fx;
+    dy = p.fy;
+  }
+  const gx = attackGoalX(state, p.side);
+  const toGoalX = gx - p.x;
+  const [gux, guy] = norm(toGoalX, GOAL_Y - p.y);
+  if (dx * gux + dy * guy > 0.25 && Math.abs(dx) > 0.05) {
+    // Aim assist: extend the stick line to the goal line, blend toward centre.
+    const t = toGoalX / dx;
+    const extY = t > 0 ? p.y + dy * t : GOAL_Y;
+    const ty = clamp(lerp(extY, GOAL_Y, SHOT_AIM_ASSIST * (1 - 0.4 * p.attrs.shooting)), POST_LO - 2.5, POST_HI + 2.5);
+    shootAt(state, p, gx, ty, power);
+  } else {
+    shootAt(state, p, p.x + dx * 30, p.y + dy * 30, power);
+  }
+  state.ball.humanKick = true;
+}
+
+/**
+ * Human control. Returns the intent for the controlled player (or null if the
+ * CPU should drive everyone this tick).
+ */
+function processHuman(state: ArcadeState, mask: number, it: Intent): ArcadePlayer | null {
+  const side = state.config.humanSide;
+  if (!side) return null;
+  const b = state.ball;
+  const prev = state.prevMask;
+  state.prevMask = mask;
+  const pressed = (bit: number) => (mask & bit) !== 0 && (prev & bit) === 0;
+  const released = (bit: number) => (mask & bit) === 0 && (prev & bit) !== 0;
+
+  let p = playerById(state, state.controlledId);
+  if (!p || p.sentOff || p.side !== side || p.index === 0) {
+    p = pickControlled(state, side, null);
+    state.controlledId = p?.id ?? null;
+  }
+  if (!p) return null;
+  const owner = playerById(state, b.owner);
+
+  // Auto-switch: possession gained by a teammate → control the carrier.
+  if (owner && owner.side === side && owner.index !== 0 && owner.id !== p.id && !state.restart) {
+    p = owner;
+    state.controlledId = owner.id;
+  }
+  if (state.switchCooldown > 0) state.switchCooldown--;
+  const defending = !owner ? state.pendingPass?.side !== side : owner.side !== side;
+  if (defending && state.switchCooldown === 0 && !state.restart) {
+    const best = pickControlled(state, side, null);
+    if (best && best.id !== p.id) {
+      const dBest = len(best.x - b.x, best.y - b.y);
+      const dCur = len(p.x - b.x, p.y - b.y);
+      if (dCur > dBest + 5) {
+        p = best;
+        state.controlledId = best.id;
+        state.switchCooldown = 30;
+      }
+    }
+  }
+
+  const [dx, dy] = inputDir(mask);
+  it.mx = dx;
+  it.my = dy;
+  it.speed = dx !== 0 || dy !== 0 ? 1 : 0;
+  it.sprint = (mask & INPUT.SPRINT) !== 0;
+
+  // Aftertouch on our own kick.
+  if (b.humanKick && b.aftertouchTicks > 0 && !b.owner) {
+    const perp = dx * -b.kdy + dy * b.kdx;
+    const along = dx * b.kdx + dy * b.kdy;
+    b.vx += -b.kdy * perp * AFTERTOUCH_ACCEL * DT;
+    b.vy += b.kdx * perp * AFTERTOUCH_ACCEL * DT;
+    if (b.z > 0.05) b.vz += -along * AFTERTOUCH_LIFT * DT;
+  }
+
+  // Restart taken by the human.
+  const r = state.restart;
+  if (r && r.takerId === p.id) {
+    it.speed = 0;
+    if (dx !== 0 || dy !== 0) {
+      p.fx = dx;
+      p.fy = dy;
+    }
+    if (r.wait > 0) {
+      state.passHold = state.shootHold = 0;
+      return p;
+    }
+    if (mask & INPUT.PASS) state.passHold++;
+    if (mask & INPUT.SHOOT) state.shootHold++;
+    const passGo = released(INPUT.PASS) || state.passHold >= PASS_HOLD_TICKS_MAX;
+    const shootGo = r.kind !== 'throw_in' && (released(INPUT.SHOOT) || state.shootHold >= SHOT_CHARGE_TICKS);
+    if (passGo && state.passHold > 0) {
+      const hold = r.kind === 'throw_in' ? Math.min(state.passHold, PASS_TAP_TICKS + 6) : state.passHold;
+      humanPass(state, p, mask, hold);
+      endRestart(state);
+    } else if (shootGo && state.shootHold > 0) {
+      humanShoot(state, p, mask, clamp(state.shootHold / SHOT_CHARGE_TICKS, 0.3, 1));
+      endRestart(state);
+    } else if (r.timeout <= 0) {
+      cpuTakeRestart(state, p);
+      endRestart(state);
+    }
+    if (!state.restart) state.passHold = state.shootHold = 0;
+    return p;
+  }
+  if (state.restart) return p;
+
+  if (owner === p) {
+    if (mask & INPUT.PASS) state.passHold++;
+    if (mask & INPUT.SHOOT) state.shootHold++;
+    if ((released(INPUT.PASS) || state.passHold >= PASS_HOLD_TICKS_MAX) && state.passHold > 0) {
+      humanPass(state, p, mask, state.passHold);
+      state.passHold = state.shootHold = 0;
+    } else if ((released(INPUT.SHOOT) || state.shootHold >= SHOT_CHARGE_TICKS) && state.shootHold > 0) {
+      humanShoot(state, p, mask, clamp(state.shootHold / SHOT_CHARGE_TICKS, 0.25, 1));
+      state.passHold = state.shootHold = 0;
+    }
+    return p;
+  }
+
+  state.passHold = (mask & INPUT.PASS) !== 0 ? state.passHold + 1 : 0;
+  state.shootHold = (mask & INPUT.SHOOT) !== 0 ? state.shootHold + 1 : 0;
+  if (owner && owner.side === side && owner.index !== 0) {
+    // Teammate (keeper excluded) has the ball: PASS = "¡pásala!" call.
+    if (pressed(INPUT.PASS) && owner.id !== p.id) {
+      passTo(state, owner, p.x + p.vx * 0.4, p.y + p.vy * 0.4, len(owner.x - p.x, owner.y - p.y) > 22, 1, p.id);
+    }
+    return p;
+  }
+  if (pressed(INPUT.PASS) && defending) {
+    const nxt = pickControlled(state, side, p.id);
+    if (nxt) {
+      p = nxt;
+      state.controlledId = nxt.id;
+      state.switchCooldown = 20;
+    }
+    return p;
+  }
+  if (pressed(INPUT.SHOOT) && (owner ? owner.side !== side : defending) && p.action === 'run') {
+    const [sx, sy] = dx !== 0 || dy !== 0 ? [dx, dy] : [p.fx, p.fy];
+    p.action = 'slide';
+    p.actionTicks = SLIDE_TICKS;
+    p.ax = sx;
+    p.ay = sy;
+  }
+  // Assist: no stick input while our pass is coming → run onto it.
+  if (it.speed === 0 && !owner && state.pendingPass?.side === side) {
+    const t = len(b.x - p.x, b.y - p.y) / 7;
+    const [ux, uy] = norm(b.x + b.vx * t * 0.5 - p.x, b.y + b.vy * t * 0.5 - p.y);
+    it.mx = ux;
+    it.my = uy;
+    it.speed = 0.9;
+  }
+  return p;
+}
+
+// ── Movement ─────────────────────────────────────────────────────────────────
+
+function movePlayer(state: ArcadeState, p: ArcadePlayer, it: Intent): void {
+  if (p.sentOff) return;
+  if (p.noTouchTicks > 0) p.noTouchTicks--;
+  const b = state.ball;
+  const withBall = b.owner === p.id;
+
+  if (p.action === 'slide') {
+    const k = p.actionTicks / SLIDE_TICKS;
+    p.vx = p.ax * SLIDE_SPEED * (0.4 + 0.6 * k);
+    p.vy = p.ay * SLIDE_SPEED * (0.4 + 0.6 * k);
+    if (--p.actionTicks <= 0) {
+      p.action = 'down';
+      p.actionTicks = SLIDE_RECOVER_TICKS;
+    }
+  } else if (p.action === 'dive') {
+    p.vx = p.ax * 0.9;
+    p.vy = p.ay;
+    p.ax *= 0.93;
+    p.ay *= 0.93;
+    if (--p.actionTicks <= 0) {
+      p.action = 'down';
+      p.actionTicks = 14;
+    }
+  } else if (p.action === 'down') {
+    p.vx *= 0.85;
+    p.vy *= 0.85;
+    if (--p.actionTicks <= 0) p.action = 'run';
+  } else {
+    if (p.action === 'celebrate' && --p.actionTicks <= 0) p.action = 'run';
+    const frozen = state.restart?.takerId === p.id;
+    const vmax = maxSpeed(p, withBall, it.sprint) * it.speed;
+    const tvx = frozen ? 0 : it.mx * vmax;
+    const tvy = frozen ? 0 : it.my * vmax;
+    let accel = lerp(ACCEL_MIN, ACCEL_MAX, p.attrs.accel);
+    if (withBall) accel *= lerp(0.55, 1, p.attrs.dribbling);
+    const dvx = tvx - p.vx;
+    const dvy = tvy - p.vy;
+    const dv = len(dvx, dvy);
+    const maxDv = accel * DT;
+    if (dv > maxDv) {
+      p.vx += (dvx / dv) * maxDv;
+      p.vy += (dvy / dv) * maxDv;
+    } else {
+      p.vx = tvx;
+      p.vy = tvy;
+    }
+    // Energy.
+    const sp = len(p.vx, p.vy);
+    const drain = it.sprint && sp > 1 ? ENERGY_DRAIN_SPRINT : sp > 4 ? ENERGY_DRAIN_RUN : -ENERGY_RECOVER;
+    p.energy = clamp(p.energy - drain * (drain > 0 ? 1.4 - p.attrs.stamina : 1) * DT, 0, 1);
+  }
+
+  p.x = clamp(p.x + p.vx * DT, -3, PITCH_LENGTH + 3);
+  p.y = clamp(p.y + p.vy * DT, -3, PITCH_WIDTH + 3);
+
+  const sp = len(p.vx, p.vy);
+  if (p.action === 'run' || p.action === 'celebrate') {
+    if (sp > 0.6) {
+      p.fx = p.vx / sp;
+      p.fy = p.vy / sp;
+    } else if (!withBall && state.restart?.takerId !== p.id) {
+      const [ux, uy] = norm(b.x - p.x, b.y - p.y);
+      if (ux !== 0 || uy !== 0) {
+        p.fx = ux;
+        p.fy = uy;
+      }
+    }
+  }
+}
+
+// ── Ball ─────────────────────────────────────────────────────────────────────
+
+function updateBall(state: ArcadeState): void {
+  const b = state.ball;
+  const owner = playerById(state, b.owner);
+  if (owner) {
+    if (state.restart) {
+      b.x = state.restart.x;
+      b.y = state.restart.y;
+      b.vx = b.vy = 0;
+      b.z = 0;
+      return;
+    }
+    const sp = len(owner.vx, owner.vy);
+    const off = DRIBBLE_OFFSET + sp * 0.05 * (1.2 - owner.attrs.dribbling);
+    b.x = owner.x + owner.fx * off;
+    b.y = owner.y + owner.fy * off;
+    b.z = 0;
+    b.vx = owner.vx;
+    b.vy = owner.vy;
+    b.vz = 0;
+    return;
+  }
+  if (b.aftertouchTicks > 0) b.aftertouchTicks--;
+  // Vertical.
+  if (b.z > 0 || b.vz > 0) {
+    b.vz -= GRAVITY * DT;
+    b.z += b.vz * DT;
+    if (b.z <= 0) {
+      b.z = 0;
+      if (b.vz < -1.8) {
+        b.vz = -b.vz * BALL_BOUNCE;
+        b.vx *= 0.88;
+        b.vy *= 0.88;
+      } else b.vz = 0;
+    }
+  }
+  // Horizontal.
+  const sp = len(b.vx, b.vy);
+  if (sp > 0) {
+    let nsp: number;
+    if (b.z <= 0.01) nsp = sp - (BALL_GROUND_FRICTION * sp + BALL_ROLL_DECEL) * DT;
+    else nsp = sp * (1 - BALL_AIR_DRAG * DT);
+    if (nsp <= 0.05) {
+      b.vx = b.vy = 0;
+    } else {
+      b.vx *= nsp / sp;
+      b.vy *= nsp / sp;
+    }
+  }
+  b.x += b.vx * DT;
+  b.y += b.vy * DT;
+}
+
+/** Posts / crossbar / goal / out-of-play. Returns true if play stopped. */
+function checkBoundaries(state: ArcadeState): boolean {
+  const b = state.ball;
+  // Posts (both goals, both posts).
+  for (const gx of [0, PITCH_LENGTH]) {
+    for (const py of [POST_LO, POST_HI]) {
+      const dx = b.x - gx;
+      const dy = b.y - py;
+      const d = len(dx, dy);
+      if (d < POST_RADIUS + BALL_RADIUS && b.z < GOAL_HEIGHT) {
+        const [nx, ny] = norm(dx, dy);
+        const vn = b.vx * nx + b.vy * ny;
+        if (vn < 0) {
+          b.vx -= 1.7 * vn * nx;
+          b.vy -= 1.7 * vn * ny;
+          b.x = gx + nx * (POST_RADIUS + BALL_RADIUS + 0.01);
+          b.y = py + ny * (POST_RADIUS + BALL_RADIUS + 0.01);
+          emit(state, { type: 'post', side: b.lastTouchSide, playerId: b.lastTouch });
+        }
+      }
+    }
+  }
+  const crossedLeft = b.x < 0;
+  const crossedRight = b.x > PITCH_LENGTH;
+  if (crossedLeft || crossedRight) {
+    const inMouth = b.y > POST_LO + BALL_RADIUS && b.y < POST_HI - BALL_RADIUS;
+    if (inMouth && b.z < GOAL_HEIGHT) {
+      const atX = crossedLeft ? 0 : PITCH_LENGTH;
+      const scoring: ArcadeSide = attackGoalX(state, 'home') === atX ? 'home' : 'away';
+      scoreGoal(state, scoring);
+      return true;
+    }
+    if (inMouth && b.z < GOAL_HEIGHT + 0.25 && b.vz <= 1) {
+      // Crossbar.
+      b.vx = -b.vx * 0.55;
+      b.vz = -Math.abs(b.vz) * 0.5 - 0.5;
+      b.x = crossedLeft ? 0.05 : PITCH_LENGTH - 0.05;
+      emit(state, { type: 'post', side: b.lastTouchSide, playerId: b.lastTouch });
+      return false;
+    }
+    b.owner = null;
+    awardOut(state);
+    return true;
+  }
+  if (b.y < 0 || b.y > PITCH_WIDTH) {
+    b.owner = null;
+    awardOut(state);
+    return true;
+  }
+  return false;
+}
+
+function gainPossession(state: ArcadeState, p: ArcadePlayer): void {
+  const b = state.ball;
+  if (state.pendingPass) {
+    if (state.pendingPass.side === p.side && state.pendingPass.kicker !== p.id) state.stats[p.side].passesCompleted++;
+    state.pendingPass = null;
+  }
+  b.owner = p.id;
+  b.lastTouch = p.id;
+  b.lastTouchSide = p.side;
+  b.shotBy = null;
+  b.aftertouchTicks = 0;
+  b.z = 0;
+  b.vz = 0;
+  state.attackingSide = p.side;
+  p.thinkTicks = Math.max(p.thinkTicks, reactTicksFor(state, p.side) + 10);
+  if (state.config.humanSide === p.side && p.index !== 0) state.controlledId = p.id;
+}
+
+function keeperCanHandle(state: ArcadeState, gk: ArcadePlayer): boolean {
+  const gx = ownGoalX(state, gk.side);
+  return Math.abs(state.ball.x - gx) < BOX_DEPTH && Math.abs(state.ball.y - GOAL_Y) < BOX_WIDTH / 2;
+}
+
+/** Ball ↔ player interactions while the ball is loose. */
+function looseBallContacts(state: ArcadeState, humanP: ArcadePlayer | null, mask: number): void {
+  const b = state.ball;
+  const bsp = len(b.vx, b.vy);
+
+  // Goalkeepers first (hands).
+  for (const gk of state.players) {
+    if (gk.index !== 0 || gk.sentOff || gk.noTouchTicks > 0 || gk.action === 'down') continue;
+    if (!keeperCanHandle(state, gk)) continue;
+    const reach = gk.action === 'dive' ? 1.35 : 0.95;
+    if (b.z > 2.7 || len(b.x - gk.x, b.y - gk.y) > reach) continue;
+    const shot = b.shotBy !== null && b.shotBy !== gk.side;
+    if (!shot && bsp < 11) {
+      gainPossession(state, gk);
+      startRestart(state, 'gk_hold', gk.side, b.x, b.y, gk);
+      return;
+    }
+    const beatP = clamp((bsp - 21) * 0.045 - gk.attrs.reflexes * 0.25 + (gk.action === 'dive' ? 0.06 : 0), 0, 0.5);
+    if (rand(state) < beatP) {
+      b.vx *= 0.8;
+      b.vy *= 0.8;
+      gk.noTouchTicks = 25;
+      continue;
+    }
+    if (shot) {
+      state.stats[b.shotBy!].onTarget++;
+      emit(state, { type: 'save', side: gk.side, playerId: gk.id, x: b.x, y: b.y });
+    }
+    const catchP = clamp(0.3 + gk.attrs.handling * 0.65 - (bsp - 14) * 0.03 - (gk.action === 'dive' ? 0.15 : 0), 0.05, 0.95);
+    if (rand(state) < catchP) {
+      gainPossession(state, gk);
+      startRestart(state, 'gk_hold', gk.side, b.x, b.y, gk);
+      return;
+    }
+    // Parry.
+    const outDir = dirOf(state, gk.side);
+    b.vx = outDir * (3 + rand(state) * 5) + b.vx * -0.15;
+    b.vy = b.vy * 0.3 + noise(state) * 9;
+    b.vz = 1.5 + rand(state) * 3;
+    b.lastTouch = gk.id;
+    b.lastTouchSide = gk.side;
+    b.shotBy = null;
+    gk.noTouchTicks = 18;
+    return;
+  }
+
+  // Outfield: closest eligible player within reach.
+  let best: ArcadePlayer | null = null;
+  let bd = Infinity;
+  for (const p of state.players) {
+    if (p.sentOff || p.noTouchTicks > 0 || p.action === 'down' || p.action === 'dive') continue;
+    if (p.index === 0 && keeperCanHandle(state, p)) continue;
+    const reach = p.action === 'slide' ? SLIDE_REACH : CONTROL_RADIUS;
+    const d = len(b.x - p.x, b.y - p.y);
+    const wantsHeader = p === humanP ? (mask & INPUT.SHOOT) !== 0 : depthOf(state, p.side, b.x) > 0.8;
+    const maxZ = wantsHeader ? HEADER_HEIGHT : TRAP_HEIGHT;
+    if (d <= reach && b.z <= maxZ && d < bd) {
+      bd = d;
+      best = p;
+    }
+  }
+  if (!best) return;
+  const p = best;
+
+  if (p.action === 'slide') {
+    b.vx = p.ax * (6 + 4 * p.attrs.tackling) + b.vx * 0.2;
+    b.vy = p.ay * (6 + 4 * p.attrs.tackling) + b.vy * 0.2;
+    b.vz = 0.5;
+    b.lastTouch = p.id;
+    b.lastTouchSide = p.side;
+    b.shotBy = null;
+    b.humanKick = false;
+    state.pendingPass = null;
+    p.noTouchTicks = 10;
+    return;
+  }
+
+  const rvx = b.vx - p.vx;
+  const rvy = b.vy - p.vy;
+  const rel = len(rvx, rvy);
+  const isHumanP = p === humanP;
+  const attackingThird = depthOf(state, p.side, p.x) > 0.72;
+  const gx = attackGoalX(state, p.side);
+  const dGoal = len(gx - p.x, GOAL_Y - p.y);
+
+  // First-time finish (volley / header): human holding SHOOT, CPU instinct in the box.
+  const cpuFirstTime = !isHumanP && attackingThird && dGoal < 20 && (b.z > 0.5 || rel > 10) && rand(state) < 0.3 + p.attrs.shooting * 0.35;
+  if ((isHumanP && (mask & INPUT.SHOOT) !== 0) || cpuFirstTime) {
+    const header = b.z > 1.0;
+    const power = header ? 0.55 : 0.85;
+    b.owner = null;
+    if (isHumanP) humanShoot(state, p, mask, power);
+    else cpuShoot(state, p, power);
+    if (header) state.ball.vz = Math.min(state.ball.vz, 1.2);
+    return;
+  }
+  if (isHumanP && (mask & INPUT.PASS) !== 0 && b.z < 1.2) {
+    b.owner = null;
+    humanPass(state, p, mask, state.passHold);
+    state.passHold = 0;
+    return;
+  }
+
+  // Cutting out a fast opposition pass is a reflex test, one try per contact.
+  if (state.pendingPass && state.pendingPass.side !== p.side && rel > 8) {
+    const cutP = clamp(0.3 + p.attrs.control * 0.35 + p.attrs.tackling * 0.15 - (rel - 8) * 0.035, 0.08, 0.75);
+    if (rand(state) >= cutP) {
+      p.noTouchTicks = 12;
+      return;
+    }
+  }
+
+  const trapMax = lerp(TRAP_SPEED_MIN, TRAP_SPEED_MAX, p.attrs.control);
+  const badP = clamp((rel - trapMax) / 8 + (b.z > 1.1 ? 0.3 * (1 - p.attrs.control) : 0), 0, 0.9);
+  if (rand(state) < badP) {
+    b.vx = b.vx * 0.35 + noise(state) * 3.5;
+    b.vy = b.vy * 0.35 + noise(state) * 3.5;
+    b.vz = rand(state) * 1.5;
+    b.lastTouch = p.id;
+    b.lastTouchSide = p.side;
+    b.shotBy = null;
+    b.humanKick = false;
+    p.noTouchTicks = 12;
+    return;
+  }
+  gainPossession(state, p);
+}
+
+/** Tackles on the ball carrier (slides + standing challenges). */
+function carrierContests(state: ArcadeState): void {
+  const b = state.ball;
+  const c = playerById(state, b.owner);
+  if (!c || state.restart) return;
+  for (const d of state.players) {
+    if (d.side === c.side || d.sentOff || d.noTouchTicks > 0) continue;
+    const dBall = len(b.x - d.x, b.y - d.y);
+    const dBody = len(c.x - d.x, c.y - d.y);
+    if (d.action === 'slide') {
+      if (dBall > SLIDE_REACH && dBody > SLIDE_REACH * 0.9) continue;
+      const [ux, uy] = norm(c.x - d.x, c.y - d.y);
+      const fromBehind = ux * c.fx + uy * c.fy > 0.55;
+      const pWin = clamp(0.32 + 0.55 * d.attrs.tackling - 0.38 * c.attrs.dribbling + (dBall < dBody ? 0.15 : 0) - (fromBehind ? 0.35 : 0), 0.05, 0.9);
+      d.noTouchTicks = 50;
+      if (rand(state) < pWin) {
+        b.owner = null;
+        b.vx = d.ax * 7.5 + c.vx * 0.3;
+        b.vy = d.ay * 7.5 + c.vy * 0.3;
+        b.vz = 0.4;
+        b.lastTouch = d.id;
+        b.lastTouchSide = d.side;
+        c.noTouchTicks = 18;
+        state.stats[d.side].tackles++;
+        emit(state, { type: 'tackle', side: d.side, playerId: d.id, x: c.x, y: c.y });
+        return;
+      }
+      const pFoul = clamp(0.3 + (fromBehind ? 0.4 : 0) + d.attrs.aggression * 0.2 - c.attrs.dribbling * 0.25, 0.05, 0.95);
+      if (rand(state) < pFoul) {
+        foul(state, d, c, fromBehind);
+        return;
+      }
+      continue; // carrier hurdles the challenge
+    }
+    if (d.action !== 'run' || dBall > STANDING_TACKLE_REACH) continue;
+    if ((state.tick + d.index * 3) % STANDING_TACKLE_EVERY !== 0) continue;
+    if (d.index === 0 && keeperCanHandle(state, d)) {
+      // Keeper smothers at the carrier's feet.
+      if (rand(state) < 0.25 + d.attrs.handling * 0.45 - c.attrs.dribbling * 0.2) {
+        emit(state, { type: 'save', side: d.side, playerId: d.id, x: b.x, y: b.y });
+        gainPossession(state, d);
+        startRestart(state, 'gk_hold', d.side, b.x, b.y, d);
+        return;
+      }
+      continue;
+    }
+    const pSteal = clamp(0.16 + 0.42 * (d.attrs.tackling - c.attrs.dribbling) + 0.22 * (d.attrs.strength - c.attrs.strength), 0.04, 0.6);
+    if (rand(state) < pSteal) {
+      c.noTouchTicks = 22;
+      state.stats[d.side].tackles++;
+      emit(state, { type: 'tackle', side: d.side, playerId: d.id, x: c.x, y: c.y });
+      gainPossession(state, d);
+      return;
+    }
+  }
+}
+
+// ── Step ─────────────────────────────────────────────────────────────────────
+
+/** Advance the match by one tick (1/60 s) with the human's input mask. */
+export function stepArcade(state: ArcadeState, humanMask = 0): void {
+  if (state.phase === 'fulltime') return;
+  state.tick++;
+  state.phaseTicks++;
+
+  if (state.phase === 'goal') {
+    updateBall(state);
+    const b = state.ball;
+    // Ball rests in the net.
+    if (b.x < -GOAL_DEPTH) { b.x = -GOAL_DEPTH; b.vx = 0; }
+    if (b.x > PITCH_LENGTH + GOAL_DEPTH) { b.x = PITCH_LENGTH + GOAL_DEPTH; b.vx = 0; }
+    b.vx *= 0.9;
+    b.vy *= 0.9;
+    for (const p of state.players) {
+      p.vx *= 0.9;
+      p.vy *= 0.9;
+      p.x += p.vx * DT;
+      p.y += p.vy * DT;
+      if (p.action === 'celebrate' && --p.actionTicks <= 0) p.action = 'run';
+    }
+    if (state.phaseTicks >= GOAL_CELEBRATION_TICKS) {
+      const conceding = state.events[state.events.length - 1]?.side === 'home' ? 'away' : 'home';
+      setupKickoff(state, conceding);
+    }
+    return;
+  }
+  if (state.phase === 'halftime') {
+    if (state.phaseTicks >= HALFTIME_TICKS) {
+      state.half = 2;
+      state.halfTick = 0;
+      for (const p of state.players) p.energy = Math.min(1, p.energy + 0.25);
+      setupKickoff(state, 'away');
+      emit(state, { type: 'kickoff', side: 'away', playerId: null });
+    }
+    return;
+  }
+
+  // Clock.
+  state.halfTick++;
+  if (state.halfTick >= state.halfTicks) {
+    state.restart = null;
+    state.ball.owner = null;
+    if (state.half === 1) {
+      state.phase = 'halftime';
+      state.phaseTicks = 0;
+      emit(state, { type: 'halftime', side: null, playerId: null });
+    } else {
+      state.phase = 'fulltime';
+      emit(state, { type: 'fulltime', side: null, playerId: null });
+    }
+    return;
+  }
+
+  // Restart countdowns (CPU takers act when the wait expires).
+  const r = state.restart;
+  if (r) {
+    if (r.wait > 0) r.wait--;
+    else r.timeout--;
+    const taker = playerById(state, r.takerId);
+    const humanTaker = state.config.humanSide === r.side && taker && taker.index !== 0;
+    if (taker && !humanTaker && r.wait <= 0) {
+      cpuTakeRestart(state, taker);
+      endRestart(state);
+    }
+  }
+
+  // Intents.
+  const ctx = buildTeamCtx(state);
+  const intents: Intent[] = state.players.map(() => ({ mx: 0, my: 0, speed: 0, sprint: false }));
+  const humanIntent: Intent = { mx: 0, my: 0, speed: 0, sprint: false };
+  const humanP = processHuman(state, humanMask, humanIntent);
+  for (let i = 0; i < state.players.length; i++) {
+    const p = state.players[i]!;
+    if (p === humanP) intents[i] = humanIntent;
+    else cpuIntent(state, p, intents[i]!, ctx);
+  }
+  // A kick inside processHuman/cpu may have ended a restart; also CPU kicks may
+  // have released the ball. Movement next.
+  for (let i = 0; i < state.players.length; i++) movePlayer(state, state.players[i]!, intents[i]!);
+
+  updateBall(state);
+  if (state.phase === 'play') {
+    if (checkBoundaries(state)) return;
+    if (state.ball.owner) carrierContests(state);
+    else looseBallContacts(state, humanP, humanMask);
+    const owner = state.ball.owner ? playerById(state, state.ball.owner) : null;
+    const possSide = owner?.side ?? state.attackingSide;
+    if (possSide) state.stats[possSide].possessionTicks++;
+  }
+}

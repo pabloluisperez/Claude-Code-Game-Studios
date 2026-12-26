@@ -1,0 +1,257 @@
+/**
+ * Arcade match engine — public types (ADR-034).
+ *
+ * A real-time, top-down (Sensible Soccer style) football engine. Pure and
+ * deterministic: same config + same input log ⇒ bit-identical result on the
+ * browser and on the server. The server replays the client's input log to get
+ * the authoritative score (server-authoritative rule).
+ *
+ * Coordinates are metres. Pitch x ∈ [0, PITCH_LENGTH], y ∈ [0, PITCH_WIDTH],
+ * z = height. One tick = 1/60 s.
+ */
+
+export type ArcadeSide = 'home' | 'away';
+export type ArcadeRole = 'GK' | 'DEF' | 'MID' | 'FWD';
+export type ArcadeFormation = '4-4-2' | '4-3-3' | '3-5-2' | '5-3-2';
+export type ArcadeDifficulty = 'facil' | 'normal' | 'dificil' | 'leyenda';
+
+/** Raw player data as stored in the DB (0-100 scales). Optional = may be null. */
+export interface ArcadePlayerInput {
+  readonly id: string;
+  readonly name: string;
+  readonly number: number;
+  readonly role: ArcadeRole;
+  readonly skill: number;
+  readonly fitness: number;
+  readonly morale: number;
+  readonly form: number;
+  readonly velocidad: number;
+  readonly resistencia: number;
+  readonly agresividad: number;
+  readonly calidad: number;
+  readonly speed?: number | null;
+  readonly finishing?: number | null;
+  readonly passing?: number | null;
+  readonly dribbling?: number | null;
+  readonly tackling?: number | null;
+  readonly strength?: number | null;
+  readonly vision?: number | null;
+  readonly reflexes?: number | null;
+  readonly handling?: number | null;
+  readonly kicking?: number | null;
+}
+
+/** Derived in-engine attributes, all normalised to [0, 1]. */
+export interface ArcadeAttrs {
+  readonly pace: number;
+  readonly accel: number;
+  readonly stamina: number;
+  readonly control: number;
+  readonly dribbling: number;
+  readonly passing: number;
+  readonly shooting: number;
+  readonly power: number;
+  readonly tackling: number;
+  readonly strength: number;
+  readonly aggression: number;
+  readonly vision: number;
+  readonly reflexes: number;
+  readonly handling: number;
+}
+
+export interface ArcadeTeamInput {
+  readonly clubId: string;
+  readonly name: string;
+  readonly shortName: string;
+  readonly kitPrimary: string;
+  readonly kitSecondary: string;
+  readonly formation: ArcadeFormation;
+  /** Exactly 11 starters, index 0 must be the goalkeeper. */
+  readonly players: readonly ArcadePlayerInput[];
+}
+
+export interface ArcadeConfig {
+  readonly seed: string;
+  readonly home: ArcadeTeamInput;
+  readonly away: ArcadeTeamInput;
+  /** Which side the human controls (null = CPU vs CPU, e.g. highlights). */
+  readonly humanSide: ArcadeSide | null;
+  readonly difficulty: ArcadeDifficulty;
+  /** Real-time seconds per half. */
+  readonly halfSeconds: number;
+}
+
+// ── Input ────────────────────────────────────────────────────────────────────
+
+/** Input bitmask for one controller on one tick. */
+export const INPUT = {
+  UP: 1,
+  DOWN: 2,
+  LEFT: 4,
+  RIGHT: 8,
+  /** Pass (tap: ground pass, hold: lofted) · defending: switch player. */
+  PASS: 16,
+  /** Shoot (hold to charge) · defending: slide tackle. */
+  SHOOT: 32,
+  SPRINT: 64,
+} as const;
+export const INPUT_MASK_MAX = 127;
+
+// ── State ────────────────────────────────────────────────────────────────────
+
+export type PlayerAction = 'run' | 'slide' | 'down' | 'dive' | 'celebrate';
+
+export interface ArcadePlayer {
+  readonly id: string;
+  readonly name: string;
+  readonly number: number;
+  readonly role: ArcadeRole;
+  readonly side: ArcadeSide;
+  /** Index within its team (0 = GK). */
+  readonly index: number;
+  readonly attrs: ArcadeAttrs;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  /** Unit facing vector. */
+  fx: number;
+  fy: number;
+  /** 1 = fresh, 0 = exhausted. */
+  energy: number;
+  action: PlayerAction;
+  actionTicks: number;
+  /** Dive direction (GK) or slide direction. */
+  ax: number;
+  ay: number;
+  sentOff: boolean;
+  yellow: number;
+  /** Ticks until this player may touch the ball again (after kicking). */
+  noTouchTicks: number;
+  /** Ticks until the AI re-thinks (reaction delay). */
+  thinkTicks: number;
+  /** AI-owned scratch target. */
+  tx: number;
+  ty: number;
+}
+
+export interface ArcadeBall {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  /** Player id in possession (dribbling) or null when loose / in flight. */
+  owner: string | null;
+  /** Last player to touch the ball. */
+  lastTouch: string | null;
+  lastTouchSide: ArcadeSide | null;
+  /** Aftertouch: ticks remaining and the kick direction it bends relative to. */
+  aftertouchTicks: number;
+  kdx: number;
+  kdy: number;
+  /** Side that kicked the current shot (for keeper logic), null if not a shot. */
+  shotBy: ArcadeSide | null;
+  /** Kicker id of the in-flight pass/shot (for assists / interceptions). */
+  kickedBy: string | null;
+  /** Previous kicker (assist candidate). */
+  prevKickedBy: string | null;
+  /** True when the in-flight kick was made by the human (enables aftertouch). */
+  humanKick: boolean;
+}
+
+export type RestartKind = 'kickoff' | 'throw_in' | 'corner' | 'goal_kick' | 'free_kick' | 'penalty' | 'gk_hold';
+
+export interface ArcadeRestart {
+  readonly kind: RestartKind;
+  readonly side: ArcadeSide;
+  readonly takerId: string;
+  readonly x: number;
+  readonly y: number;
+  /** Ticks before the restart may be taken / before CPU auto-takes it. */
+  wait: number;
+  /** Ticks after which a human taker is forced to play it. */
+  timeout: number;
+}
+
+export type ArcadePhase = 'play' | 'restart' | 'goal' | 'halftime' | 'fulltime';
+
+export type ArcadeEventType =
+  | 'kickoff'
+  | 'goal'
+  | 'shot'
+  | 'save'
+  | 'post'
+  | 'foul'
+  | 'yellow_card'
+  | 'red_card'
+  | 'tackle'
+  | 'corner'
+  | 'throw_in'
+  | 'goal_kick'
+  | 'penalty'
+  | 'halftime'
+  | 'fulltime';
+
+export interface ArcadeEvent {
+  readonly type: ArcadeEventType;
+  readonly tick: number;
+  /** Scoreboard minute (1-90) when it happened. */
+  readonly minute: number;
+  readonly side: ArcadeSide | null;
+  readonly playerId: string | null;
+  readonly assistId?: string | null;
+  readonly x?: number;
+  readonly y?: number;
+}
+
+export interface ArcadeStats {
+  shots: number;
+  onTarget: number;
+  possessionTicks: number;
+  passes: number;
+  passesCompleted: number;
+  tackles: number;
+  fouls: number;
+  corners: number;
+}
+
+export interface ArcadeState {
+  readonly config: ArcadeConfig;
+  tick: number;
+  half: 1 | 2;
+  /** Ticks elapsed in the current half. */
+  halfTick: number;
+  readonly halfTicks: number;
+  phase: ArcadePhase;
+  phaseTicks: number;
+  score: { home: number; away: number };
+  players: ArcadePlayer[];
+  ball: ArcadeBall;
+  restart: ArcadeRestart | null;
+  /** Human-controlled player id (null if no human or none assigned). */
+  controlledId: string | null;
+  /** Ticks the human has been holding PASS / SHOOT (charge). */
+  passHold: number;
+  shootHold: number;
+  /** Previous tick's human mask (edge detection). */
+  prevMask: number;
+  /** Ticks since last auto-switch (switch throttle). */
+  switchCooldown: number;
+  rng: number;
+  events: ArcadeEvent[];
+  stats: { home: ArcadeStats; away: ArcadeStats };
+  /** Possession side for AI shape (last side that controlled the ball). */
+  attackingSide: ArcadeSide | null;
+  /** Tick of the last pass kick per side (pass completion bookkeeping). */
+  pendingPass: { side: ArcadeSide; kicker: string; receiver: string | null } | null;
+}
+
+export interface ArcadeResult {
+  readonly homeScore: number;
+  readonly awayScore: number;
+  readonly events: readonly ArcadeEvent[];
+  readonly stats: { home: ArcadeStats; away: ArcadeStats };
+  readonly ticks: number;
+}
