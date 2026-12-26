@@ -59,6 +59,8 @@ export const ghostChallenges = pgTable(
     inputLog: text('input_log'),
     commands: jsonb('commands'),
     /** ELO change applied to the challenger . */
+    /** Set for Copa Comunidad legs (no ELO, no daily limits). */
+    cupTieId: uuid('cup_tie_id'),
     eloDelta: integer('elo_delta'),
     /** ELO change applied to the defender's career. */
     defenderEloDelta: integer('defender_elo_delta'),
@@ -112,4 +114,63 @@ export const liveMatches = pgTable(
     byGuest: index('live_matches_by_guest').on(t.guestUserId, t.createdAt),
     byInvited: index('live_matches_by_invited').on(t.invitedUserId, t.state),
   }),
+);
+
+/**
+ * Copa Comunidad (ADR-038): async knockout cup between public careers.
+ * 8 entrants seeded by ELO; each tie = two ghost-challenge legs (each side
+ * plays away at the other's ground); round deadline, unplayed legs are
+ * auto-played by the assistant bot; aggregate, then penalties (seeded).
+ * state: open → running → finished.
+ */
+export const cups = pgTable('cups', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  number: integer('number').notNull(),
+  size: integer('size').notNull().default(8),
+  lengthMinutes: integer('length_minutes').notNull().default(4),
+  state: text('state').notNull().default('open'),
+  round: integer('round').notNull().default(0),
+  roundDeadline: timestamp('round_deadline', { withTimezone: true }),
+  winnerPlaythroughId: uuid('winner_playthrough_id').references(() => playthroughs.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  startedAt: timestamp('started_at', { withTimezone: true }),
+  finishedAt: timestamp('finished_at', { withTimezone: true }),
+});
+
+export const cupEntries = pgTable(
+  'cup_entries',
+  {
+    cupId: uuid('cup_id')
+      .notNull()
+      .references(() => cups.id, { onDelete: 'cascade' }),
+    playthroughId: uuid('playthrough_id')
+      .notNull()
+      .references(() => playthroughs.id, { onDelete: 'cascade' }),
+    seed: integer('seed'),
+    joinedAt: timestamp('joined_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({ pk: primaryKey({ columns: [t.cupId, t.playthroughId] }) }),
+);
+
+export const cupTies = pgTable(
+  'cup_ties',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    cupId: uuid('cup_id')
+      .notNull()
+      .references(() => cups.id, { onDelete: 'cascade' }),
+    round: integer('round').notNull(),
+    slot: integer('slot').notNull(),
+    aPlaythroughId: uuid('a_playthrough_id').references(() => playthroughs.id, { onDelete: 'set null' }),
+    bPlaythroughId: uuid('b_playthrough_id').references(() => playthroughs.id, { onDelete: 'set null' }),
+    /** Leg where A plays away at B's ground (A is the challenger). */
+    legAId: uuid('leg_a_id'),
+    /** Leg where B plays away at A's ground. */
+    legBId: uuid('leg_b_id'),
+    aGoals: integer('a_goals'),
+    bGoals: integer('b_goals'),
+    penalties: text('penalties'),
+    winnerPlaythroughId: uuid('winner_playthrough_id'),
+  },
+  (t) => ({ byCup: index('cup_ties_by_cup').on(t.cupId, t.round, t.slot) }),
 );

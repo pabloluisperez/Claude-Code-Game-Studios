@@ -86,3 +86,17 @@ Arcade engine (ADR-034), WorldState (`financial_balance`, `fan_attendance`),
 - **Acceptance**: `bots seed N` creates N public bot careers with history;
   `bots tick` produces visits/challenges/advances; bots can't log in;
   `bots purge --yes` removes them all — `apps/web/tests/bots.test.ts` + manual run.
+
+## Copa Comunidad — ADR-038
+- **Rules**: sign up from /comunidad/copa (public career, ≥ 1 week played).
+  8 clubs seeded by ELO; quarter-finals, semi-finals, final, each a two-leg
+  tie where each manager plays their own match away at the rival's ground.
+  48 h per round; unplayed legs are played by the assistant at the deadline.
+  Level on aggregate → penalties. Cup matches don't change ELO.
+- **Reward**: trophy in the cup's palmarés + 20.000 € for the champion.
+- **Tuning** (`apps/web/src/lib/server/cup.ts`): `CUP_SIZE` 8 (4–16),
+  `CUP_ROUND_HOURS` 48 (24–72), `CUP_OPEN_MAX_HOURS` 24, `CUP_MIN_START` 4,
+  `CUP_PRIZE_EUR_K` 20 (10–50), `CUP_ASSISTANT_SKILL` 0.45.
+- **Acceptance**: a full cup reaches a champion with the prize credited even
+  if nobody plays the final (`apps/web/tests/cup.test.ts`); a manager joins,
+  completes the draw and plays their leg from the bracket (`tests/e2e/cup.spec.ts`).

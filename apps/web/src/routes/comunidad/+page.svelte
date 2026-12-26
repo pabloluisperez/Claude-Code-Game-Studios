@@ -73,6 +73,17 @@
       </div>
     </section>
 
+    <a href="/comunidad/copa" class="card bg-gradient-to-r from-amber-500/25 to-base-200 ring-1 ring-amber-400/40 transition hover:ring-amber-400">
+      <div class="card-body flex-row items-center gap-4 py-4">
+        <span class="text-4xl" aria-hidden="true">🏆</span>
+        <div class="flex-1">
+          <h2 class="text-lg font-bold">Copa Comunidad</h2>
+          <p class="text-sm opacity-80">Eliminatorias a ida y vuelta contra otros managers. Apúntate, juega tu partido cuando quieras dentro de la ronda y levanta el trofeo.</p>
+        </div>
+        <span class="btn btn-warning btn-sm">Ver copa</span>
+      </div>
+    </a>
+
     <section class="card bg-gradient-to-br from-red-900/40 to-base-200 ring-1 ring-red-500/30" aria-labelledby="directo">
       <div class="card-body gap-3">
         <h2 id="directo" class="card-title text-lg">🔴 Amistoso en directo</h2>

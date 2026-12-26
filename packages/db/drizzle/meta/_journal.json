@@ -15,6 +15,13 @@
       "when": 1798320710736,
       "tag": "0001_community_seen",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798321203762,
+      "tag": "0002_cup",
+      "breakpoints": true
     }
   ]
 }

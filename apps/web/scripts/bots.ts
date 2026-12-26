@@ -5,12 +5,17 @@
  *   pnpm -F @smt/web bots tick              # one round (respects Madrid hours)
  *   pnpm -F @smt/web bots run [minutes=15]  # loop forever, one round every N min
  *   pnpm -F @smt/web bots status
+ *   pnpm -F @smt/web bots cup [n=7]         # n bots join the open Copa Comunidad (fill-up for tests/ops)
+ *   pnpm -F @smt/web bots cup-finish        # admin: expire rounds now; the assistant plays what's missing until the cup ends
  *   pnpm -F @smt/web bots purge --yes       # deletes ALL bot users + their careers
  *
  * Needs DATABASE_URL (and REDIS_URL if the advance pipeline enqueues jobs).
  */
 import { seedBots, botTick, purgeBots } from '../src/lib/server/bots';
-import { db, users, playthroughs, eq, sql } from '@smt/db';
+import { currentCup, joinCup, cupTick } from '../src/lib/server/cup';
+import { cups } from '@smt/db';
+import { cupEntries } from '@smt/db';
+import { db, users, playthroughs, eq, sql, desc } from '@smt/db';
 
 const [cmd = 'status', ...args] = process.argv.slice(2);
 const num = (i: number, d: number) => (args[i] !== undefined && !Number.isNaN(Number(args[i])) ? Number(args[i]) : d);
@@ -43,6 +48,30 @@ async function main() {
       // ±30 % jitter so activity doesn't arrive in visible waves.
       await new Promise((r) => setTimeout(r, every * (0.7 + Math.random() * 0.6)));
     }
+  } else if (cmd === 'cup') {
+    const want = num(0, 7);
+    const cup = await currentCup();
+    if (cup.state !== 'open') log(`la copa #${cup.number} ya está ${cup.state}`);
+    else {
+      const inCup = new Set((await db.select({ pt: cupEntries.playthroughId }).from(cupEntries).where(eq(cupEntries.cupId, cup.id))).map((r) => r.pt));
+      const bots = await db.select({ pt: playthroughs.id }).from(playthroughs).innerJoin(users, eq(users.id, playthroughs.userId)).where(eq(users.isBot, true));
+      let n = 0;
+      for (const b of bots) {
+        if (n >= want || inCup.size + n >= cup.size - 1) break; // never complete the draw: leave the last seat
+        if (inCup.has(b.pt)) continue;
+        if ((await joinCup(b.pt)).ok) n++;
+      }
+      log(`copa #${cup.number}: ${n} bots apuntados (${inCup.size + n}/${cup.size})`);
+    }
+  } else if (cmd === 'cup-finish') {
+    for (let i = 0; i < 6; i++) {
+      const cup = await currentCup();
+      if (cup.state !== 'running') break;
+      await db.update(cups).set({ roundDeadline: new Date(Date.now() - 1000) }).where(eq(cups.id, cup.id));
+      await cupTick(new Date());
+    }
+    const [last] = await db.select().from(cups).orderBy(desc(cups.number)).limit(1);
+    log(`última copa #${last?.number}: ${last?.state}`);
   } else if (cmd === 'purge') {
     if (!args.includes('--yes')) {
       log('purge borra TODOS los usuarios bot y sus carreras. Repite con --yes para confirmar.');

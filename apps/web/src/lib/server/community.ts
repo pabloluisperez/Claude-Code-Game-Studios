@@ -239,11 +239,12 @@ export type ChallengeRow = typeof ghostChallenges.$inferSelect;
 export type CreateChallengeResult = { ok: true; id: string } | { ok: false; error: string };
 
 /** Freeze both XIs and create a challenge the challenger plays right away. */
-export async function createChallenge(challengerPtId: string, target: CareerRef, lengthMinutes: number): Promise<CreateChallengeResult> {
+export async function createChallenge(challengerPtId: string, target: CareerRef, lengthMinutes: number, opts: { cupTieId?: string } = {}): Promise<CreateChallengeResult> {
   await forfeitStale(challengerPtId);
   const [me] = await careerQuery().where(eq(playthroughs.id, challengerPtId)).limit(1);
   if (!me) return { ok: false, error: 'No tienes una carrera activa.' };
   if (me.playthroughId === target.playthroughId || me.userId === target.userId) return { ok: false, error: 'No puedes retarte a ti mismo.' };
+  if (!opts.cupTieId) {
   const [pub] = await db.select({ p: playthroughs.isPublic }).from(playthroughs).where(eq(playthroughs.id, challengerPtId)).limit(1);
   if (!pub?.p) return { ok: false, error: 'Haz pública tu carrera para poder retar (así te pueden devolver el reto).' };
   if (me.currentWeek < MIN_ACTIVE_WEEKS) return { ok: false, error: 'Juega al menos una semana de tu carrera antes de retar.' };
@@ -255,6 +256,7 @@ export async function createChallenge(challengerPtId: string, target: CareerRef,
     .where(and(eq(ghostChallenges.challengerPlaythroughId, challengerPtId), gte(ghostChallenges.createdAt, dayStart)));
   if (todays.some((t) => t.target === target.playthroughId)) return { ok: false, error: 'Ya has retado hoy a este club. Vuelve mañana.' };
   if (todays.length >= CHALLENGES_PER_DAY) return { ok: false, error: `Máximo ${CHALLENGES_PER_DAY} retos al día.` };
+  } // cup legs: no public/activity/daily-limit checks (the cup draw decides who plays whom)
 
   const [home, awayRaw] = await Promise.all([loadArcadeTeam(target.clubId), loadArcadeTeam(me.clubId)]);
   if (!home) return { ok: false, error: 'El rival no tiene once disponible ahora mismo.' };
@@ -273,7 +275,7 @@ export async function createChallenge(challengerPtId: string, target: CareerRef,
   };
   const [row] = await db
     .insert(ghostChallenges)
-    .values({ challengerPlaythroughId: challengerPtId, targetPlaythroughId: target.playthroughId, config: config as unknown as object })
+    .values({ challengerPlaythroughId: challengerPtId, targetPlaythroughId: target.playthroughId, config: config as unknown as object, cupTieId: opts.cupTieId ?? null })
     .returning({ id: ghostChallenges.id });
   return row ? { ok: true, id: row.id } : { ok: false, error: 'No se pudo crear el reto.' };
 }
@@ -307,14 +309,21 @@ async function settle(row: ChallengeRow, homeScore: number, awayScore: number, s
       .for('update');
     const rc = pts.find((p) => p.id === row.challengerPlaythroughId)?.elo ?? 1000;
     const rt = pts.find((p) => p.id === row.targetPlaythroughId)?.elo ?? 1000;
-    const d = eloDelta(rc, rt, challengerScore(homeScore, awayScore));
-    await tx.update(playthroughs).set({ eloRating: Math.max(100, rc + d.challenger) }).where(eq(playthroughs.id, row.challengerPlaythroughId));
-    await tx.update(playthroughs).set({ eloRating: Math.max(100, rt + d.defender) }).where(eq(playthroughs.id, row.targetPlaythroughId));
+    // Cup legs don't move the ranking (the cup has its own stakes).
+    const d = row.cupTieId ? { challenger: 0, defender: 0 } : eloDelta(rc, rt, challengerScore(homeScore, awayScore));
+    if (!row.cupTieId) {
+      await tx.update(playthroughs).set({ eloRating: Math.max(100, rc + d.challenger) }).where(eq(playthroughs.id, row.challengerPlaythroughId));
+      await tx.update(playthroughs).set({ eloRating: Math.max(100, rt + d.defender) }).where(eq(playthroughs.id, row.targetPlaythroughId));
+    }
     await tx
       .update(ghostChallenges)
       .set({ state, homeScore, awayScore, eloDelta: d.challenger, defenderEloDelta: d.defender, completedAt: new Date(), inputLog: extra.inputLog ?? null, commands: (extra.commands ?? null) as object | null })
       .where(eq(ghostChallenges.id, row.id));
     return d.challenger;
+  }).then(async (delta) => {
+    // A settled cup leg may complete its tie (dynamic import: cup.ts imports this module).
+    if (delta !== null && row.cupTieId) await (await import('./cup')).resolveTie(row.cupTieId);
+    return delta;
   });
 }
 
@@ -458,4 +467,40 @@ export async function markCommunitySeen(playthroughId: string): Promise<Date | n
   const [prev] = await db.select({ at: playthroughs.communitySeenAt }).from(playthroughs).where(eq(playthroughs.id, playthroughId)).limit(1);
   await db.update(playthroughs).set({ communitySeenAt: new Date() }).where(eq(playthroughs.id, playthroughId));
   return prev?.at ?? null;
+}
+
+/** A career by id (public or not) — cup draws need rivals that may go private later. */
+export async function careerRefById(playthroughId: string): Promise<CareerRef | null> {
+  const [row] = await careerQuery().where(eq(playthroughs.id, playthroughId)).limit(1);
+  return (row as CareerRef | undefined) ?? null;
+}
+
+/** Add k€ to a career's money (latest world snapshot, same path as the transfer market). */
+export async function creditBalance(playthroughId: string, eurK: number): Promise<void> {
+  await db.execute(sql`UPDATE world_snapshots
+    SET world_state = jsonb_set(world_state, '{financial_balance}',
+      to_jsonb(COALESCE((world_state->>'financial_balance')::numeric, 0) + ${eurK}))
+    WHERE id = (SELECT id FROM world_snapshots WHERE playthrough_id = ${playthroughId}
+                ORDER BY week DESC, created_at DESC NULLS LAST LIMIT 1)`);
+}
+
+/**
+ * Play a ready challenge to the final whistle with the human-proxy bot and
+ * submit it (bots' challenges, cup legs nobody played before the deadline).
+ */
+export async function autoPlayChallenge(challengeId: string, challengerPtId: string, skill: number, seed: number): Promise<SubmitChallengeResult> {
+  const row = await loadChallenge(challengeId);
+  if (!row) return { ok: false, error: 'Reto no encontrado.' };
+  const config = row.config as unknown as ArcadeConfig;
+  await startChallenge(challengeId, challengerPtId);
+  const bot = arcade.makeArcadeBot('away', skill, seed);
+  const state = arcade.createArcadeMatch(config);
+  const masks: number[] = [];
+  const cap = arcade.maxMatchTicks(config);
+  while (state.phase !== 'fulltime' && masks.length < cap) {
+    const m = bot(state);
+    masks.push(m);
+    arcade.stepArcade(state, m);
+  }
+  return submitChallenge(challengeId, challengerPtId, arcade.encodeInputLog(masks), null);
 }

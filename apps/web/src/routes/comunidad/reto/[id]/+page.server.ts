@@ -34,6 +34,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
     inputLog: row.state === 'completed' ? row.inputLog : null,
     commands: row.state === 'completed' ? ((row.commands ?? []) as arcade.ArcadeCommand[]) : [],
     replayable: row.state === 'completed' && config.engineVersion === arcade.ARCADE_ENGINE_VERSION,
+    cup: Boolean(row.cupTieId),
     challengerCode: codeOf(row.challengerPlaythroughId),
     targetCode: codeOf(row.targetPlaythroughId),
   };

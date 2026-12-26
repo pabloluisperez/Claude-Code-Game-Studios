@@ -13,10 +13,12 @@ import { randomBytes } from 'node:crypto';
 import { db, users, playthroughs, calendarEvents, fixtures, loadAdvanceContext, eq, and, or, ne, desc, inArray, lte, sql } from '@smt/db';
 import { arcade } from '@smt/shared';
 import { createCareer } from './career';
-import { setPublic, fanVisit, createChallenge, startChallenge, submitChallenge, findPublicCareer, loadChallenge, type CareerRef } from './community';
+import { setPublic, fanVisit, createChallenge, findPublicCareer, loadChallenge, autoPlayChallenge, type CareerRef } from './community';
 import { advanceDays, daysUntilNextBoundary } from './advance-orchestrator';
 import { playSingleFixture } from './match-day-runner';
 import { emitUserMatchResultEffects } from './user-match-result';
+import { cupTick, currentCup, joinCup, legFor } from './cup';
+import { cupEntries, cupTies } from '@smt/db';
 
 // ── Identity generation ────────────────────────────────────────────────────
 const NAMES = ['javi', 'paco', 'iker', 'sergio', 'laura', 'marta', 'nacho', 'kike', 'dani', 'alex', 'unai', 'pablo', 'rocio', 'jose', 'lucia', 'mikel', 'carlos', 'ruben', 'ainhoa', 'adri', 'toni', 'manu', 'edu', 'irene', 'raul', 'borja', 'oscar', 'nerea', 'xabi', 'pepe', 'alba', 'hugo', 'aitor', 'sara', 'gorka', 'paula', 'victor', 'jon', 'cris', 'fran', 'quique', 'lorena', 'samu', 'ane', 'luismi', 'chema', 'bea', 'alvaro', 'jorge', 'eneko', 'nuria', 'santi', 'ivan', 'mario', 'teresa', 'koldo', 'elena', 'diego', 'josete', 'maialen'];
@@ -234,19 +236,32 @@ export async function botChallenge(userId: string, rnd: () => number): Promise<s
   const row = await loadChallenge(created.id);
   if (!row) return null;
   const config = row.config as unknown as arcade.ArcadeConfig;
-  await startChallenge(created.id, me.id);
-  const p = personalityOf(userId);
-  const bot = arcade.makeArcadeBot('away', p.skill, Math.floor(rnd() * 2 ** 31));
-  const state = arcade.createArcadeMatch(config);
-  const masks: number[] = [];
-  const cap = arcade.maxMatchTicks(config);
-  while (state.phase !== 'fulltime' && masks.length < cap) {
-    const m = bot(state);
-    masks.push(m);
-    arcade.stepArcade(state, m);
-  }
-  const res = await submitChallenge(created.id, me.id, arcade.encodeInputLog(masks), null);
+  const res = await autoPlayChallenge(created.id, me.id, personalityOf(userId).skill, Math.floor(rnd() * 2 ** 31));
   return res.ok ? `${config.home.name} ${res.homeScore}-${res.awayScore} ${config.away.name} (ELO ${res.eloDelta >= 0 ? '+' : ''}${res.eloDelta})` : null;
+}
+
+/** Copa Comunidad: sign up for the open cup, and play its own pending leg. */
+export async function botCup(userId: string, rnd: () => number): Promise<string | null> {
+  const me = await botCareer(userId);
+  if (!me) return null;
+  const cup = await currentCup();
+  if (cup.state === 'open') {
+    const [joined] = await db.select({ pt: cupEntries.playthroughId }).from(cupEntries).where(and(eq(cupEntries.cupId, cup.id), eq(cupEntries.playthroughId, me.id))).limit(1);
+    if (joined || rnd() > 0.5) return null;
+    const r = await joinCup(me.id);
+    return r.ok ? `se apunta a la Copa #${cup.number}` : null;
+  }
+  if (cup.state !== 'running') return null;
+  const ties = await db
+    .select()
+    .from(cupTies)
+    .where(and(eq(cupTies.cupId, cup.id), eq(cupTies.round, cup.round), or(eq(cupTies.aPlaythroughId, me.id), eq(cupTies.bPlaythroughId, me.id))));
+  const tie = ties.find((t) => !t.winnerPlaythroughId && !(t.aPlaythroughId === me.id ? t.legAId : t.legBId));
+  if (!tie || rnd() > 0.6) return null;
+  const leg = await legFor(tie.id, me.id);
+  if (!leg.ok) return null;
+  const res = await autoPlayChallenge(leg.challengeId, me.id, personalityOf(userId).skill, Math.floor(rnd() * 2 ** 31));
+  return res.ok ? `copa: ${res.homeScore}-${res.awayScore}` : null;
 }
 
 // ── Periodic activity ──────────────────────────────────────────────────────
@@ -272,6 +287,7 @@ export async function botTick(o: TickOptions = {}): Promise<{ advanced: number; 
   const hour = madridHour(now);
   const bots = await db.select({ id: users.id, username: users.username, createdAt: users.createdAt }).from(users).where(eq(users.isBot, true));
   const out = { advanced: 0, visits: 0, challenges: 0 };
+  await cupTick(now).catch((e) => log(`cupTick: ${(e as Error).message}`));
   for (const b of bots) {
     const p = personalityOf(b.id);
     if (!o.anyHour && !isAwake(p, hour)) continue;
@@ -288,6 +304,10 @@ export async function botTick(o: TickOptions = {}): Promise<{ advanced: number; 
       const n = await botVisits(b.id, rnd);
       out.visits += n;
       if (n) log(`${b.username}: ${n} visitas`);
+    }
+    if (rnd() < 0.35) {
+      const c = await botCup(b.id, rnd);
+      if (c) log(`${b.username}: ${c}`);
     }
     if (rnd() < 0.25) {
       const r = await botChallenge(b.id, rnd);

@@ -30,7 +30,7 @@
 
   <section class="card bg-base-200">
     <div class="card-body items-center text-center gap-2">
-      <p class="text-sm opacity-70">Reto fantasma · en el estadio de {c.home.name}</p>
+      <p class="text-sm opacity-70">{data.cup ? '🏆 Copa Comunidad' : 'Reto fantasma'} · en el estadio de {c.home.name}</p>
       <div class="flex items-center gap-4 text-2xl font-bold">
         <span>{c.home.name}</span>
         <span class="font-mono">{data.homeScore ?? '-'} – {data.awayScore ?? '-'}</span>
@@ -50,7 +50,9 @@
         {:else if data.state === 'completed'}
           <span class="text-xs opacity-70">La repetición no está disponible (versión antigua del motor).</span>
         {/if}
-        {#if data.role === 'defender' && data.challengerCode}
+        {#if data.cup}
+          <a class="btn btn-warning btn-sm" href="/comunidad/copa">Volver a la copa</a>
+        {:else if data.role === 'defender' && data.challengerCode}
           <a class="btn btn-accent btn-sm" href="/comunidad/{data.challengerCode}">Devolver el reto</a>
         {:else if data.role === 'challenger' && data.targetCode}
           <a class="btn btn-sm" href="/comunidad/{data.targetCode}">Volver a su perfil</a>
