@@ -376,9 +376,9 @@
     <div class="pointer-events-none absolute inset-x-0 top-2 flex justify-center">
       <div class="flex items-center gap-2 rounded-lg bg-black/70 px-3 py-1.5 text-sm font-bold shadow-lg sm:text-base" aria-live="off">
         <span class="inline-block h-3 w-3 rounded-sm border border-white/60" style="background:{config.home.kitPrimary}"></span>
-        <span>{config.home.shortName}</span>
+        <span class="hidden sm:inline">{config.home.shortName}</span>
         <span class="rounded bg-base-100/20 px-2 font-mono text-lg tabular-nums sm:text-xl">{hud.home} - {hud.away}</span>
-        <span>{config.away.shortName}</span>
+        <span class="hidden sm:inline">{config.away.shortName}</span>
         <span class="inline-block h-3 w-3 rounded-sm border border-white/60" style="background:{config.away.kitPrimary}"></span>
         <span class="ml-1 border-l border-white/30 pl-2 font-mono text-xs tabular-nums text-yellow-300 sm:text-sm">{clock} <span class="hidden text-white/70 sm:inline">{half}</span></span>
       </div>
@@ -398,7 +398,7 @@
 
     <!-- Controlled player card -->
     {#if ctl && mode === 'play'}
-      <div class="pointer-events-none absolute left-2 top-12 w-40 rounded-lg bg-black/65 p-2 text-xs shadow-lg sm:bottom-3 sm:top-auto sm:w-52 sm:text-sm">
+      <div class="pointer-events-none absolute left-2 top-12 w-32 rounded-lg bg-black/65 p-2 text-xs shadow-lg sm:bottom-3 sm:top-auto sm:w-52 sm:text-sm">
         <div class="flex items-baseline gap-1.5">
           <span class="rounded bg-yellow-400 px-1.5 font-mono font-bold text-black">{ctl.number}</span>
           <span class="truncate font-bold">{ctl.name}</span>
@@ -409,7 +409,7 @@
           <div class="h-1.5 flex-1 rounded bg-white/20"><div class="h-full rounded {hud.energy < 0.3 ? 'bg-red-500' : 'bg-lime-400'}" style="width:{pct(hud.energy)}"></div></div>
         </div>
         {#each ctl.attrs as a (a.label)}
-          <div class="flex items-center gap-1">
+          <div class="hidden items-center gap-1 sm:flex">
             <span class="w-14 truncate text-white/70">{a.label}</span>
             <div class="h-1.5 flex-1 rounded bg-white/20"><div class="h-full rounded bg-sky-400" style="width:{pct(a.v)}"></div></div>
           </div>
@@ -448,7 +448,7 @@
     {#if touchDevice && mode === 'play' && started && !paused && !ended}
       <div
         bind:this={stickEl}
-        class="absolute bottom-6 left-6 h-28 w-28 rounded-full border-2 border-white/40 bg-white/10"
+        class="absolute bottom-4 left-3 h-24 w-24 rounded-full sm:bottom-6 sm:left-6 sm:h-28 sm:w-28 border-2 border-white/40 bg-white/10"
         style="touch-action:none"
         role="presentation"
         onpointerdown={(e) => { stickId = e.pointerId; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); stickAt(e); }}
@@ -458,11 +458,11 @@
       >
         <div class="absolute left-1/2 top-1/2 h-12 w-12 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/50" style="transform:translate({thumb.x * 40 - 24}px,{thumb.y * 40 - 24}px);left:50%;top:50%"></div>
       </div>
-      <div class="absolute bottom-6 right-4 flex items-end gap-3" style="touch-action:none">
+      <div class="absolute bottom-4 right-3 flex items-end gap-2 sm:bottom-6 sm:right-4 sm:gap-3" style="touch-action:none">
         {#each [{ k: 'sprint', l: 'Sprint', c: 'bg-lime-500/60' }, { k: 'pass', l: 'Pasar', c: 'bg-sky-500/60' }, { k: 'shoot', l: 'Tirar', c: 'bg-red-500/60' }] as b (b.k)}
           <button
             type="button" tabindex="-1"
-            class="h-16 w-16 rounded-full border-2 border-white/60 text-xs font-bold {b.c} active:brightness-125"
+            class="h-14 w-14 rounded-full border-2 sm:h-16 sm:w-16 border-white/60 text-xs font-bold {b.c} active:brightness-125"
             style="touch-action:none"
             onpointerdown={(e) => { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); btn(b.k as 'pass' | 'shoot' | 'sprint', true); }}
             onpointerup={() => btn(b.k as 'pass' | 'shoot' | 'sprint', false)}

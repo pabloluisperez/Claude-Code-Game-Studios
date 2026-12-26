@@ -121,7 +121,7 @@
 </script>
 
 <aside
-  class="bg-base-200 w-64 h-screen sticky top-0 transition-transform duration-200 z-20
+  class="bg-base-200 w-64 h-screen top-0 transition-transform duration-200 z-20
          md:translate-x-0 {open ? 'translate-x-0' : '-translate-x-full'}
          md:relative absolute"
 >
