@@ -30,6 +30,7 @@
 | ------- | --- | ----- | ------ | ------------- | ----------- |
 | Motor de cascadas | `cascade-engine.md` | **[MVP]** | **Approved** | ADR-003 ✅ | R3 + cross-review fixes 2026-05-18: league-system añadido como writer en Interactions; fan_momentum recovery paths documentados; match-week guards C11/C14/C16b. |
 | Simulación de partido | `match-simulation.md` | **[MVP]** | **Approved** | ADR-002 ✅ ADR-013 ✅ | /design-review R6 2026-05-18: APPROVED — 14 R5 blockers + 7 nuevos resueltos: F6 comment fixed, F5/Edge Case min P_attack→[0.0214,0.1812], tackle trigger opción-b, P_injury rival=50, COUNTER home→HTTP 400, worldStateDeltas/playerRatings Map→Record, Socket.IO MatchPauseEvent spec, BullMQ orphan-job guard, canonical query ORDER BY, recovery worker BullMQ `*/15` SKIP LOCKED, AC-28–32, AC header exception. Specialists: game-designer · systems-designer · qa-lead · web-backend-specialist · creative-director. |
+| Partido arcade (jugable) | `arcade-match.md` | **[v1.3]** | **Implemented** | ADR-034 ✅ | Partido en tiempo real estilo Sensible Soccer (vista cenital), atributos reales, IA con 4 dificultades, repetición validada en servidor, visionado 2D de goles. |
 | Economía del club | `economy.md` | **[MVP]** | **Approved** | cascade-engine.md ✅ | Cross-review fix 2026-05-18: scandal fine factor F8 1.0→0.667 (alineado con event-system F4c + registry [30,50€K]); nota de autoridad F6 añadida. |
 
 ---

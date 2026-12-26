@@ -167,4 +167,12 @@ describe('arcade highlights', () => {
     const goal = s.events.find((e) => e.type === 'goal');
     expect(goal?.side).toBe('home');
   });
+
+  it('test_highlight_context_sets_half_clock_and_score', () => {
+    const cfg = makeConfig('hl2', 60, 60);
+    const s = createHighlightState(cfg, 'away', null, 0, { minute: 73, scoreBefore: { home: 2, away: 0 } });
+    expect(s.half).toBe(2);
+    expect(s.score).toEqual({ home: 2, away: 0 });
+    expect(s.halfTick).toBeLessThan(s.halfTicks - HIGHLIGHT_MAX_TICKS);
+  });
 });

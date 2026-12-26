@@ -405,7 +405,8 @@
       seenInSession = sessionStorage.getItem(SEEN_KEY) === '1';
     }
 
-    if (skipToEnd) {
+    if (skipToEnd || $page.url.searchParams.get('arcade') === '1') {
+      // (arcade=1: the user just PLAYED this match — nothing to hide.)
       // Bug M3 fix (playtest 2026-05-21 Pablo): previously `skipToEnd`
       // only applied to PAST matches (`!isToday`). For today's match it
       // was ignored, leaving the page in idle state with no events shown.
@@ -494,7 +495,59 @@
     <span class="opacity-60 text-sm">· Semana {data.fixture.week}</span>
   </header>
 
-  {#if data.interactive}
+  {#if data.modeChoice}
+    <!-- ADR-034: choose how to play the user's fixture. -->
+    {@const mc = data.modeChoice}
+    <section class="card bg-base-200 shadow-lg border-2 border-primary">
+      <div class="card-body gap-4">
+        <div>
+          <div class="text-xs uppercase tracking-wider text-primary font-bold">⚽ Antes del pitido inicial</div>
+          <h2 class="text-2xl font-bold mt-1">{data.fixture.homeName} <span class="opacity-50">vs</span> {data.fixture.awayName}</h2>
+        </div>
+        {#if mc.arcadeStatus === 'abandoned'}
+          <div class="alert alert-warning text-sm">
+            Abandonaste el partido arcade a medias. No hay segunda oportunidad: el partido se resolverá en modo mánager.
+          </div>
+          <a class="btn btn-primary" href="/match/{data.fixture.id}?mode=manager&return=dashboard">📋 Resolver en modo mánager</a>
+        {:else}
+          <div class="grid md:grid-cols-2 gap-4">
+            <form method="GET" action="/match/{data.fixture.id}/play" class="card bg-base-100 border border-base-300">
+              <div class="card-body gap-3">
+                <h3 class="card-title">🎮 Jugarlo tú</h3>
+                <p class="text-sm opacity-70">Controla a tu equipo en tiempo real, estilo Sensible Soccer. Las cualidades de cada jugador cuentan: velocidad, regate, pase, tiro, entrada, reflejos.</p>
+                <label class="form-control">
+                  <span class="label-text text-xs">Dificultad</span>
+                  <select name="dif" class="select select-bordered select-sm">
+                    <option value="facil">Fácil</option>
+                    <option value="normal" selected>Normal</option>
+                    <option value="dificil">Difícil</option>
+                    <option value="leyenda">Leyenda</option>
+                  </select>
+                </label>
+                <label class="form-control">
+                  <span class="label-text text-xs">Duración</span>
+                  <select name="min" class="select select-bordered select-sm">
+                    <option value="4">4 minutos</option>
+                    <option value="6" selected>6 minutos</option>
+                    <option value="10">10 minutos</option>
+                  </select>
+                </label>
+                <p class="text-[11px] opacity-60">Una sola oportunidad: si abandonas tras el saque inicial, el partido se simula.</p>
+                <button class="btn btn-primary">🎮 Jugar partido</button>
+              </div>
+            </form>
+            <div class="card bg-base-100 border border-base-300">
+              <div class="card-body gap-3">
+                <h3 class="card-title">📋 Dirigir desde el banquillo</h3>
+                <p class="text-sm opacity-70">Modo mánager: el motor simula el partido y tú decides cambios e instrucciones en el descanso y en las ventanas de cambio.</p>
+                <a class="btn btn-outline mt-auto" href="/match/{data.fixture.id}?mode=manager&return=dashboard">📋 Dirigir partido</a>
+              </div>
+            </div>
+          </div>
+        {/if}
+      </div>
+    </section>
+  {:else if data.interactive}
     <!-- ADR-033 Phase 4: interactive pause — make decisions before resuming. -->
     {@const iv = data.interactive}
     <section class="card bg-base-200 shadow-lg border-2 border-warning">
@@ -747,6 +800,28 @@
 
   <!-- Match recap (newspaper-style) — hidden while replay is in progress
        AND hidden if the result hasn't been "seen" yet (today's match). -->
+  {#if data.viewer && data.fixture.status === 'played' && !resultHidden && !isReplaying}
+    <!-- ADR-034: 2D viewer — full replay of arcade matches, goal clips otherwise. -->
+    <section class="card bg-base-100 shadow border border-base-300">
+      <div class="card-body py-3 flex-row items-center justify-between flex-wrap gap-2">
+        <div>
+          <div class="font-bold">🎬 Visionado 2D</div>
+          <div class="text-xs opacity-60">
+            {data.viewer.hasReplay ? 'Repetición completa del partido que jugaste.' : `Las jugadas de ${data.viewer.goals} gol${data.viewer.goals === 1 ? '' : 'es'} en el campo 2D.`}
+          </div>
+        </div>
+        <div class="flex gap-2">
+          {#if data.viewer.hasReplay}
+            <a class="btn btn-sm btn-primary" href="/match/{data.fixture.id}/watch">▶ Ver repetición</a>
+          {/if}
+          {#if data.viewer.goals > 0}
+            <a class="btn btn-sm {data.viewer.hasReplay ? 'btn-ghost' : 'btn-primary'}" href="/match/{data.fixture.id}/watch?goals=1">⚽ Ver goles</a>
+          {/if}
+        </div>
+      </div>
+    </section>
+  {/if}
+
   {#if recap && !resultHidden && (!isReplaying || finalWhistle)}
     <section class="card bg-base-100 shadow border-2 border-base-300">
       <div class="card-body py-4">

@@ -22,13 +22,34 @@ function scaleAttrs(a: ArcadeAttrs, keys: (keyof ArcadeAttrs)[], k: number): Arc
   return out as ArcadeAttrs;
 }
 
+export interface HighlightContext {
+  /** Real minute of the goal (1-90): sets half, clock and attack direction. */
+  readonly minute?: number;
+  /** Score just before the goal, shown on the scoreboard. */
+  readonly scoreBefore?: { home: number; away: number };
+}
+
 /** Build the staged attack for a given variant (deterministic). */
-export function createHighlightState(config: ArcadeConfig, scoringSide: ArcadeSide, scorerId: string | null, variant: number): ArcadeState {
+export function createHighlightState(
+  config: ArcadeConfig,
+  scoringSide: ArcadeSide,
+  scorerId: string | null,
+  variant: number,
+  hctx: HighlightContext = {},
+): ArcadeState {
   const s = createArcadeMatch({ ...config, humanSide: null, seed: `${config.seed}:hl:${scoringSide}:${variant}` });
   s.phase = 'play';
   s.restart = null;
-  s.half = variant % 2 === 0 ? 1 : 2;
-  s.halfTick = Math.floor(s.halfTicks * 0.4);
+  if (hctx.minute) {
+    s.half = hctx.minute > 45 ? 2 : 1;
+    // Start the clip ~10 s of match time before the goal minute.
+    const inHalf = (hctx.minute - (s.half - 1) * 45 - 1) / 45;
+    s.halfTick = Math.min(Math.max(0, Math.floor(s.halfTicks * inHalf) - 240), s.halfTicks - HIGHLIGHT_MAX_TICKS - 30);
+  } else {
+    s.half = variant % 2 === 0 ? 1 : 2;
+    s.halfTick = Math.floor(s.halfTicks * 0.4);
+  }
+  if (hctx.scoreBefore) s.score = { ...hctx.scoreBefore };
   s.attackingSide = scoringSide;
   // Tilt the odds so a goal is findable in a few attempts.
   s.players = s.players.map((p) => {
@@ -72,10 +93,11 @@ export function findGoalHighlight(
   scoringSide: ArcadeSide,
   scorerId: string | null,
   maxAttempts = 48,
+  hctx: HighlightContext = {},
 ): { variant: number; scorerMatched: boolean } | null {
   let fallback: number | null = null;
   for (let v = 0; v < maxAttempts; v++) {
-    const s = createHighlightState(config, scoringSide, scorerId, v);
+    const s = createHighlightState(config, scoringSide, scorerId, v, hctx);
     for (let t = 0; t < HIGHLIGHT_MAX_TICKS; t++) {
       stepArcade(s, 0);
       if (s.phase !== 'play' && s.phase !== 'goal') break; // out of play / set piece → discard

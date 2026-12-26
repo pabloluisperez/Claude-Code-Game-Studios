@@ -1,0 +1,517 @@
+<!--
+  <ArcadeMatch> — playable / replayable top-down match (ADR-034).
+
+  The engine is stepped at exactly 60 Hz with a fixed-timestep accumulator and
+  ONE input mask is recorded per stepArcade call (the server replays that log).
+  Instant replays and pause never step the engine, so nothing is recorded then.
+
+  Props are read once at mount (remount with {#key} to change config).
+-->
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import {
+    createArcadeMatch, stepArcade, matchMinute, encodeInputLog, decodeInputLog, maxMatchTicks,
+    createHighlightState, HIGHLIGHT_MAX_TICKS, SHOT_CHARGE_TICKS, PASS_HOLD_TICKS_MAX,
+    type ArcadeConfig, type ArcadeEvent, type ArcadeState, type ArcadeAttrs, type ArcadePlayer,
+    type HighlightContext,
+  } from '@smt/shared/sim/arcade/index';
+  import { createInput, type ArcadeInput } from './input';
+  import { createSound } from './sound';
+  import type { ArcadeRenderer } from './renderer';
+
+  type Props = {
+    config: ArcadeConfig;
+    mode: 'play' | 'replay' | 'highlight';
+    /** replay mode: RLE input log from encodeInputLog. */
+    inputLog?: string;
+    highlight?: { scoringSide: 'home' | 'away'; scorerId: string | null; variant: number; context?: HighlightContext };
+    /** play mode: called once when "¡A jugar!" is pressed, right before the first step. */
+    onStart?: () => void;
+    onFinish?: (r: { inputLog: string; homeScore: number; awayScore: number }) => void;
+    onExit?: () => void;
+  };
+  let { config, mode, inputLog, highlight, onStart, onFinish, onExit }: Props = $props();
+
+  const STEP_MS = 1000 / 60;
+  const MAX_CATCHUP = 5;
+  const CAP = 420; // snapshot ring (7 s)
+  const REPLAY_BEFORE = 270; // 4.5 s before the goal
+  const REPLAY_AFTER = 45;
+  const REPLAY_RATE = 0.5;
+  const ACTIONS = ['run', 'slide', 'down', 'dive', 'celebrate'] as const;
+  const PL = 10; // floats per player in a snapshot
+
+  const ROLE_ES = { GK: 'Portero', DEF: 'Defensa', MID: 'Centrocampista', FWD: 'Delantero' } as const;
+
+  let root: HTMLElement;
+  let host: HTMLElement;
+  let ready = $state(false);
+  let started = $state(false);
+  let paused = $state(false);
+  let replaying = $state(false);
+  let ended = $state(false);
+  let speed = $state(1);
+  let muted = $state(false);
+  let touchDevice = $state(false);
+  let banner = $state<{ kind: 'goal' | 'info' | 'card-y' | 'card-r'; title: string; sub: string } | null>(null);
+  let hud = $state({
+    home: 0, away: 0, minute: 1, half: 1, charge: 0, chargeKind: 'shoot' as 'shoot' | 'pass', energy: 1, hint: '',
+  });
+  let ctl = $state.raw<{ id: string; name: string; number: number; role: string; attrs: { label: string; v: number }[] } | null>(null);
+  let thumb = $state({ x: 0, y: 0 });
+
+  let st: ArcadeState;
+  let renderer: ArcadeRenderer | null = null;
+  let input: ArcadeInput | null = null;
+  const sound = createSound();
+  let raf = 0;
+  let last = 0;
+  let acc = 0;
+  let disposed = false;
+  let bannerTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const masks: number[] = [];
+  let replayMasks: Uint8Array | null = null;
+  let replayIdx = 0;
+  let eventIdx = 0;
+  let goalTick = -1; // highlight: engine tick of the goal
+  let prevBall = { vx: 0, vy: 0 };
+
+  // Snapshot ring + instant replay
+  const snaps: Float32Array[] = new Array(CAP);
+  let total = 0;
+  let goalAbs = -1;
+  let replayDone = false;
+  let rpPos = 0;
+  let rpEnd = 0;
+  let ghost: ArcadeState | null = null;
+
+  const inProgress = $derived(mode === 'play' && started && !ended);
+  $effect(() => {
+    if (!inProgress) return;
+    const h = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', h);
+    return () => window.removeEventListener('beforeunload', h);
+  });
+
+  function attrsFor(p: ArcadePlayer): { label: string; v: number }[] {
+    const a: ArcadeAttrs = p.attrs;
+    const rows: [string, number][] =
+      p.role === 'GK' ? [['Reflejos', a.reflexes], ['Manos', a.handling], ['Pase', a.passing], ['Potencia', a.power]]
+      : p.role === 'DEF' ? [['Velocidad', a.pace], ['Entrada', a.tackling], ['Fuerza', a.strength], ['Pase', a.passing]]
+      : [['Velocidad', a.pace], ['Regate', a.dribbling], ['Pase', a.passing], ['Tiro', a.shooting]];
+    return rows.map(([label, v]) => ({ label, v }));
+  }
+
+  function snapshot(): void {
+    const s = snaps[total % CAP] ?? (snaps[total % CAP] = new Float32Array(st.players.length * PL + 5));
+    let o = 0;
+    for (const p of st.players) {
+      s[o++] = p.x; s[o++] = p.y; s[o++] = p.vx; s[o++] = p.vy; s[o++] = p.fx; s[o++] = p.fy;
+      s[o++] = p.ax; s[o++] = p.ay; s[o++] = ACTIONS.indexOf(p.action); s[o++] = p.sentOff ? 1 : 0;
+    }
+    const b = st.ball;
+    s[o++] = b.x; s[o++] = b.y; s[o++] = b.z; s[o++] = b.vx; s[o++] = b.vy;
+    total++;
+  }
+
+  function doStep(): void {
+    let mask = 0;
+    if (mode === 'replay') mask = replayMasks?.[replayIdx++] ?? 0;
+    else if (mode === 'play') {
+      mask = input?.mask() ?? 0;
+      // Dev-only test hook: an in-page bot can drive the human (E2E checks).
+      const bot = import.meta.env.DEV ? (window as unknown as { __arcadeBot?: (s: ArcadeState) => number }).__arcadeBot : undefined;
+      if (bot) mask = bot(st);
+    }
+    stepArcade(st, mask);
+    if (mode === 'play') masks.push(mask);
+    if (mode !== 'highlight') snapshot();
+  }
+
+  function say(kind: 'goal' | 'info' | 'card-y' | 'card-r', title: string, sub = '', ms = 2200): void {
+    banner = { kind, title, sub };
+    clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(() => (banner = null), ms);
+  }
+  const nameOf = (id: string | null | undefined): string => st.players.find((p) => p.id === id)?.name ?? '';
+
+  function handleEvent(e: ArcadeEvent): void {
+    switch (e.type) {
+      case 'goal': {
+        const team = e.side ? st.config[e.side].shortName : '';
+        const assist = e.assistId ? ` · asist. ${nameOf(e.assistId)}` : '';
+        say('goal', '¡GOOOL!', `${nameOf(e.playerId)} (${team})${assist}`, 3500);
+        sound.roar();
+        goalAbs = total;
+        goalTick = st.tick;
+        break;
+      }
+      case 'kickoff': sound.whistle('start'); break;
+      case 'halftime': say('info', 'Descanso', `${st.score.home} - ${st.score.away}`, 3000); sound.whistle('half'); break;
+      case 'fulltime': say('info', 'Final', `${st.score.home} - ${st.score.away}`, 4000); sound.whistle('full'); break;
+      case 'penalty': say('info', 'Penalti', e.side ? st.config[e.side].shortName : ''); sound.whistle('start'); break;
+      case 'yellow_card': say('card-y', `Tarjeta amarilla – ${nameOf(e.playerId)}`); break;
+      case 'red_card': say('card-r', `Tarjeta roja – ${nameOf(e.playerId)}`); break;
+      case 'corner': say('info', 'Córner', e.side ? st.config[e.side].shortName : '', 1500); break;
+      case 'throw_in': say('info', 'Saque de banda', '', 1200); break;
+      case 'goal_kick': say('info', 'Saque de puerta', '', 1200); break;
+      case 'foul': say('info', 'Falta', '', 1200); sound.whistle('start'); break;
+      case 'post': sound.clang(); say('info', '¡Al palo!', '', 1200); break;
+      case 'save': say('info', '¡Parada!', '', 1200); break;
+      default: break;
+    }
+  }
+
+  function updateHud(): void {
+    hud.home = st.score.home; hud.away = st.score.away;
+    hud.minute = matchMinute(st); hud.half = st.half;
+    const c = st.controlledId ? st.players.find((p) => p.id === st.controlledId) ?? null : null;
+    if (!c) { if (ctl) ctl = null; hud.charge = 0; hud.hint = ''; return; }
+    if (!ctl || ctl.id !== c.id) ctl = { id: c.id, name: c.name, number: c.number, role: ROLE_ES[c.role], attrs: attrsFor(c) };
+    hud.energy = c.energy;
+    const shoot = st.shootHold / SHOT_CHARGE_TICKS;
+    const pass = st.passHold / PASS_HOLD_TICKS_MAX;
+    const canCharge = st.ball.owner === c.id || st.phase === 'restart';
+    hud.charge = canCharge ? Math.min(1, Math.max(shoot, pass)) : 0;
+    hud.chargeKind = shoot >= pass ? 'shoot' : 'pass';
+    hud.hint = st.phase === 'restart' && st.restart?.takerId === c.id ? 'Pulsa PASAR o TIRAR para sacar' : '';
+  }
+
+  function finishIfDone(): void {
+    if (ended) return;
+    const done =
+      mode === 'highlight'
+        ? st.tick >= HIGHLIGHT_MAX_TICKS || (goalTick >= 0 && st.tick - goalTick >= 150) ||
+          (goalTick < 0 && st.phase !== 'play')
+        : st.phase === 'fulltime' || (mode === 'replay' && st.tick >= maxMatchTicks(config));
+    if (!done) return;
+    ended = true;
+    onFinish?.({
+      inputLog: mode === 'play' ? encodeInputLog(masks) : (inputLog ?? ''),
+      homeScore: st.score.home,
+      awayScore: st.score.away,
+    });
+  }
+
+  function processEvents(): void {
+    while (eventIdx < st.events.length) handleEvent(st.events[eventIdx++]!);
+    // kick thump: sudden change of ball velocity
+    const b = st.ball;
+    const dv = Math.hypot(b.vx - prevBall.vx, b.vy - prevBall.vy);
+    if (dv > 6 && b.z < 2) sound.kick(Math.min(1, dv / 28));
+    prevBall = { vx: b.vx, vy: b.vy };
+  }
+
+  function startReplay(): void {
+    const from = Math.max(goalAbs - REPLAY_BEFORE, total - CAP + 1, 0);
+    rpPos = from;
+    rpEnd = Math.min(goalAbs + REPLAY_AFTER, total - 1);
+    if (rpEnd - from < 30) return;
+    ghost = { ...st, players: st.players.map((p) => ({ ...p })), ball: { ...st.ball } };
+    replayDone = true;
+    replaying = true;
+  }
+  function skipReplay(): void { replaying = false; ghost = null; acc = 0; }
+
+  function drawGhost(): ArcadeState {
+    const g = ghost!;
+    const i = Math.floor(rpPos);
+    const f = rpPos - i;
+    const a = snaps[i % CAP]!;
+    const b = snaps[Math.min(i + 1, rpEnd) % CAP]!;
+    const lerp = (k: number) => a[k]! + (b[k]! - a[k]!) * f;
+    let o = 0;
+    for (const p of g.players) {
+      p.x = lerp(o); p.y = lerp(o + 1);
+      p.vx = a[o + 2]!; p.vy = a[o + 3]!; p.fx = a[o + 4]!; p.fy = a[o + 5]!;
+      p.ax = a[o + 6]!; p.ay = a[o + 7]!;
+      p.action = ACTIONS[a[o + 8]!] ?? 'run';
+      p.sentOff = a[o + 9] === 1;
+      o += PL;
+    }
+    g.ball.x = lerp(o); g.ball.y = lerp(o + 1); g.ball.z = lerp(o + 2); g.ball.vx = a[o + 3]!; g.ball.vy = a[o + 4]!;
+    return g;
+  }
+
+  function frame(t: number): void {
+    raf = requestAnimationFrame(frame);
+    let dt = Math.min(100, t - last || STEP_MS);
+    last = t;
+    if (Math.abs(dt - STEP_MS) < 2) dt = STEP_MS; // absorb rAF jitter on 60 Hz displays
+    if (replaying && ghost) {
+      rpPos += (dt / STEP_MS) * REPLAY_RATE;
+      if (rpPos >= rpEnd) skipReplay();
+      else { renderer?.render(drawGhost()); return; }
+    }
+    if (started && !paused && !ended) {
+      acc += dt * speed;
+      let n = 0;
+      while (acc >= STEP_MS && n < MAX_CATCHUP && !ended) {
+        doStep();
+        acc -= STEP_MS;
+        n++;
+        finishIfDone();
+      }
+      if (n === MAX_CATCHUP) acc = 0;
+      processEvents();
+      updateHud();
+      if (mode !== 'highlight' && !replayDone && goalAbs >= 0 && st.phase === 'goal' && total - goalAbs >= 90) startReplay();
+      if (st.phase !== 'goal') replayDone = false;
+    }
+    renderer?.render(st);
+  }
+
+  function begin(): void {
+    if (started) return;
+    sound.start();
+    if (mode === 'play') {
+      input = createInput(root, config.humanSide === 'away');
+      onStart?.();
+    }
+    started = true;
+    last = performance.now();
+    acc = 0;
+  }
+
+  function togglePause(): void {
+    if (!started || ended || replaying) return;
+    paused = !paused;
+    acc = 0;
+  }
+
+  function restartHighlight(): void {
+    if (!highlight) return;
+    st = createHighlightState(config, highlight.scoringSide, highlight.scorerId, highlight.variant, highlight.context);
+    eventIdx = 0; goalTick = -1; ended = false; banner = null; acc = 0;
+  }
+
+  function onKey(e: KeyboardEvent): void {
+    if (e.target instanceof HTMLElement && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+    if (replaying && ['Space', 'Enter', 'Escape'].includes(e.code)) { e.preventDefault(); skipReplay(); return; }
+    if (!started) {
+      if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); begin(); }
+      return;
+    }
+    if (e.code === 'Escape' || e.code === 'KeyP') { e.preventDefault(); togglePause(); }
+  }
+
+  function toggleMute(e: Event): void {
+    sound.setMuted(!sound.muted);
+    muted = sound.muted;
+    (e.currentTarget as HTMLElement).blur();
+  }
+  const press = (e: Event, fn: () => void) => { fn(); (e.currentTarget as HTMLElement).blur(); };
+
+  // Touch controls
+  let stickEl = $state<HTMLElement>();
+  let stickId = -1;
+  function stickAt(e: PointerEvent): void {
+    const r = stickEl!.getBoundingClientRect();
+    let dx = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
+    let dy = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
+    const m = Math.hypot(dx, dy);
+    if (m > 1) { dx /= m; dy /= m; }
+    thumb = { x: dx, y: dy };
+    input?.setStick(dx, dy);
+  }
+  function stickEnd(): void { stickId = -1; thumb = { x: 0, y: 0 }; input?.setStick(0, 0); }
+  function btn(b: 'pass' | 'shoot' | 'sprint', down: boolean): void { input?.setButton(b, down); }
+
+  onMount(() => {
+    touchDevice = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+    muted = sound.muted;
+    if (mode === 'highlight' && highlight) {
+      st = createHighlightState(config, highlight.scoringSide, highlight.scorerId, highlight.variant, highlight.context);
+    } else {
+      st = createArcadeMatch(config);
+      if (mode === 'replay') replayMasks = decodeInputLog(inputLog ?? '', maxMatchTicks(config));
+    }
+    if (import.meta.env.DEV) (window as unknown as { __arcadeState?: () => ArcadeState }).__arcadeState = () => st;
+    const kick = () => sound.start();
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('pointerdown', kick, { once: true });
+    const onVis = () => { if (document.hidden && started && !ended && !replaying) paused = true; };
+    document.addEventListener('visibilitychange', onVis);
+
+    void (async () => {
+      const { ArcadeRenderer, viewFlipFor } = await import('./renderer');
+      if (disposed) return;
+      const r = new ArcadeRenderer(viewFlipFor(mode === 'play' ? config.humanSide : null));
+      await r.init(host);
+      if (disposed) { r.destroy(); return; }
+      renderer = r;
+      ready = true;
+      r.render(st);
+      updateHud();
+      if (mode !== 'play') begin();
+      last = performance.now();
+      raf = requestAnimationFrame(frame);
+    })();
+
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(raf);
+      clearTimeout(bannerTimer);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('pointerdown', kick);
+      document.removeEventListener('visibilitychange', onVis);
+      input?.destroy();
+      sound.destroy();
+      renderer?.destroy();
+      renderer = null;
+    };
+  });
+
+  const pct = (v: number) => `${Math.round(Math.max(0, Math.min(1, v)) * 100)}%`;
+  const half = $derived(hud.half === 1 ? '1ª parte' : '2ª parte');
+  const clock = $derived(`${String(hud.minute).padStart(2, '0')}'`);
+</script>
+
+<div bind:this={root} class="relative h-full min-h-[320px] w-full select-none overflow-hidden bg-black text-white" style="touch-action: none">
+  <div bind:this={host} class="absolute inset-0" role="img" aria-label="Campo de juego"></div>
+
+  {#if ready}
+    <!-- Scoreboard -->
+    <div class="pointer-events-none absolute inset-x-0 top-2 flex justify-center">
+      <div class="flex items-center gap-2 rounded-lg bg-black/70 px-3 py-1.5 text-sm font-bold shadow-lg sm:text-base" aria-live="off">
+        <span class="inline-block h-3 w-3 rounded-sm border border-white/60" style="background:{config.home.kitPrimary}"></span>
+        <span>{config.home.shortName}</span>
+        <span class="rounded bg-base-100/20 px-2 font-mono text-lg tabular-nums sm:text-xl">{hud.home} - {hud.away}</span>
+        <span>{config.away.shortName}</span>
+        <span class="inline-block h-3 w-3 rounded-sm border border-white/60" style="background:{config.away.kitPrimary}"></span>
+        <span class="ml-1 border-l border-white/30 pl-2 font-mono text-xs tabular-nums text-yellow-300 sm:text-sm">{clock} <span class="hidden text-white/70 sm:inline">{half}</span></span>
+      </div>
+    </div>
+
+    <!-- Top-left buttons -->
+    <div class="absolute left-2 top-2 flex gap-1">
+      <button type="button" tabindex="-1" class="btn btn-xs btn-neutral opacity-80 sm:btn-sm" onclick={(e) => press(e, togglePause)} aria-label="Pausa">⏸</button>
+      <button type="button" tabindex="-1" class="btn btn-xs btn-neutral opacity-80 sm:btn-sm" onclick={toggleMute} aria-label={muted ? 'Activar sonido' : 'Silenciar'} aria-pressed={muted}>{muted ? '🔇' : '🔊'}</button>
+      {#if mode === 'replay'}
+        <button type="button" tabindex="-1" class="btn btn-xs btn-neutral opacity-80 sm:btn-sm" onclick={(e) => press(e, () => (speed = speed === 1 ? 2 : 1))} aria-label="Velocidad de reproducción">x{speed}</button>
+      {/if}
+      {#if mode !== 'play' && onExit}
+        <button type="button" tabindex="-1" class="btn btn-xs btn-neutral opacity-80 sm:btn-sm" onclick={(e) => press(e, () => onExit?.())}>Cerrar</button>
+      {/if}
+    </div>
+
+    <!-- Controlled player card -->
+    {#if ctl && mode === 'play'}
+      <div class="pointer-events-none absolute left-2 top-12 w-40 rounded-lg bg-black/65 p-2 text-xs shadow-lg sm:bottom-3 sm:top-auto sm:w-52 sm:text-sm">
+        <div class="flex items-baseline gap-1.5">
+          <span class="rounded bg-yellow-400 px-1.5 font-mono font-bold text-black">{ctl.number}</span>
+          <span class="truncate font-bold">{ctl.name}</span>
+        </div>
+        <div class="mb-1 text-[10px] uppercase tracking-wide text-white/60 sm:text-xs">{ctl.role}</div>
+        <div class="mb-1 flex items-center gap-1" title="Energía">
+          <span class="w-14 text-white/70">Energía</span>
+          <div class="h-1.5 flex-1 rounded bg-white/20"><div class="h-full rounded {hud.energy < 0.3 ? 'bg-red-500' : 'bg-lime-400'}" style="width:{pct(hud.energy)}"></div></div>
+        </div>
+        {#each ctl.attrs as a (a.label)}
+          <div class="flex items-center gap-1">
+            <span class="w-14 truncate text-white/70">{a.label}</span>
+            <div class="h-1.5 flex-1 rounded bg-white/20"><div class="h-full rounded bg-sky-400" style="width:{pct(a.v)}"></div></div>
+          </div>
+        {/each}
+      </div>
+    {/if}
+
+    <!-- Charge bar + hint -->
+    <div class="pointer-events-none absolute inset-x-0 bottom-24 flex flex-col items-center gap-1 sm:bottom-6">
+      {#if hud.hint}<div class="rounded bg-black/70 px-3 py-1 text-xs font-semibold">{hud.hint}</div>{/if}
+      {#if hud.charge > 0.04}
+        <div class="h-3 w-44 overflow-hidden rounded-full border border-white/60 bg-black/60" role="progressbar" aria-label={hud.chargeKind === 'shoot' ? 'Potencia de tiro' : 'Potencia de pase'} aria-valuenow={Math.round(hud.charge * 100)} aria-valuemin="0" aria-valuemax="100">
+          <div class="h-full {hud.chargeKind === 'shoot' ? 'bg-gradient-to-r from-yellow-300 to-red-500' : 'bg-gradient-to-r from-sky-300 to-blue-500'}" style="width:{pct(hud.charge)}"></div>
+        </div>
+      {/if}
+    </div>
+
+    <!-- Banner -->
+    <div class="pointer-events-none absolute inset-x-0 top-1/3 flex justify-center px-4" aria-live="polite">
+      {#if banner}
+        <div class="rounded-xl px-6 py-3 text-center shadow-2xl motion-safe:animate-pulse {banner.kind === 'goal' ? 'bg-yellow-400 text-black' : banner.kind === 'card-y' ? 'bg-yellow-300 text-black' : banner.kind === 'card-r' ? 'bg-red-600 text-white' : 'bg-black/75 text-white'}">
+          <div class="font-extrabold {banner.kind === 'goal' ? 'text-4xl sm:text-6xl' : 'text-xl sm:text-3xl'}">{banner.title}</div>
+          {#if banner.sub}<div class="mt-1 text-sm font-semibold sm:text-lg">{banner.sub}</div>{/if}
+        </div>
+      {/if}
+    </div>
+
+    {#if replaying}
+      <div class="absolute inset-x-0 top-14 flex flex-col items-center gap-1">
+        <div class="rounded bg-red-600 px-3 py-1 text-sm font-extrabold tracking-widest">REPETICIÓN</div>
+        <button type="button" class="btn btn-xs btn-neutral" onclick={(e) => press(e, skipReplay)}>Saltar (Espacio)</button>
+      </div>
+    {/if}
+
+    <!-- Touch controls -->
+    {#if touchDevice && mode === 'play' && started && !paused && !ended}
+      <div
+        bind:this={stickEl}
+        class="absolute bottom-6 left-6 h-28 w-28 rounded-full border-2 border-white/40 bg-white/10"
+        style="touch-action:none"
+        role="presentation"
+        onpointerdown={(e) => { stickId = e.pointerId; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); stickAt(e); }}
+        onpointermove={(e) => { if (e.pointerId === stickId) stickAt(e); }}
+        onpointerup={stickEnd}
+        onpointercancel={stickEnd}
+      >
+        <div class="absolute left-1/2 top-1/2 h-12 w-12 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/50" style="transform:translate({thumb.x * 40 - 24}px,{thumb.y * 40 - 24}px);left:50%;top:50%"></div>
+      </div>
+      <div class="absolute bottom-6 right-4 flex items-end gap-3" style="touch-action:none">
+        {#each [{ k: 'sprint', l: 'Sprint', c: 'bg-lime-500/60' }, { k: 'pass', l: 'Pasar', c: 'bg-sky-500/60' }, { k: 'shoot', l: 'Tirar', c: 'bg-red-500/60' }] as b (b.k)}
+          <button
+            type="button" tabindex="-1"
+            class="h-16 w-16 rounded-full border-2 border-white/60 text-xs font-bold {b.c} active:brightness-125"
+            style="touch-action:none"
+            onpointerdown={(e) => { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); btn(b.k as 'pass' | 'shoot' | 'sprint', true); }}
+            onpointerup={() => btn(b.k as 'pass' | 'shoot' | 'sprint', false)}
+            onpointercancel={() => btn(b.k as 'pass' | 'shoot' | 'sprint', false)}
+          >{b.l}</button>
+        {/each}
+      </div>
+    {/if}
+
+    <!-- Pre-kickoff -->
+    {#if !started}
+      <div class="absolute inset-0 flex items-center justify-center overflow-y-auto bg-black/80 p-4">
+        <div class="max-w-lg text-center">
+          <h2 class="mb-1 text-2xl font-extrabold sm:text-3xl">{config.home.name} <span class="text-yellow-300">vs</span> {config.away.name}</h2>
+          <p class="mb-4 text-sm text-white/70">Controlas al {config.humanSide === 'away' ? config.away.shortName : config.home.shortName}. Ataca hacia arriba.</p>
+          <div class="mb-4 grid grid-cols-1 gap-2 text-left text-sm sm:grid-cols-3">
+            <div class="rounded-lg bg-white/10 p-3"><b>Teclado</b><br />Mover: flechas / WASD<br />Pasar: X / J / Espacio<br />Tirar: Z / K (mantén para potencia)<br />Sprint: Shift / L<br />Pausa: Esc / P</div>
+            <div class="rounded-lg bg-white/10 p-3"><b>Mando</b><br />Mover: stick / cruceta<br />Pasar: A<br />Tirar: B / X<br />Sprint: RT / RB</div>
+            <div class="rounded-lg bg-white/10 p-3"><b>Táctil</b><br />Joystick a la izquierda<br />Botones Pasar / Tirar / Sprint a la derecha</div>
+          </div>
+          <p class="mb-4 text-xs text-white/60">Sin balón: Pasar cambia de jugador, Tirar hace entrada. Tras el tiro puedes curvar el balón con las flechas.</p>
+          <button type="button" class="btn btn-warning btn-lg" onclick={begin}>¡A jugar!</button>
+        </div>
+      </div>
+    {/if}
+
+    {#if paused}
+      <div class="absolute inset-0 flex items-center justify-center bg-black/70">
+        <div class="flex flex-col items-center gap-3">
+          <h2 class="text-3xl font-extrabold">Pausa</h2>
+          <button type="button" class="btn btn-primary" onclick={(e) => press(e, togglePause)}>Continuar</button>
+          {#if onExit}<button type="button" class="btn btn-ghost btn-sm" onclick={() => onExit?.()}>Salir</button>{/if}
+        </div>
+      </div>
+    {/if}
+
+    {#if ended && mode !== 'play'}
+      <div class="absolute inset-x-0 bottom-6 flex justify-center gap-2">
+        {#if mode === 'highlight'}<button type="button" class="btn btn-sm btn-primary" onclick={restartHighlight}>Ver otra vez</button>{/if}
+        {#if onExit}<button type="button" class="btn btn-sm btn-neutral" onclick={() => onExit?.()}>Cerrar</button>{/if}
+      </div>
+    {/if}
+    {#if ended && mode === 'play'}
+      <div class="absolute inset-x-0 bottom-6 flex justify-center">
+        <div class="rounded-lg bg-black/80 px-5 py-3 text-center">
+          <div class="text-xl font-extrabold">Final: {hud.home} - {hud.away}</div>
+          {#if onExit}<button type="button" class="btn btn-sm btn-primary mt-2" onclick={() => onExit?.()}>Continuar</button>{/if}
+        </div>
+      </div>
+    {/if}
+  {/if}
+</div>
