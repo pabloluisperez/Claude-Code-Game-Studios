@@ -64,6 +64,9 @@ services:
       <<: *env
       PORT: '3000'
       ORIGIN: https://soccer.traefik.localdomain
+      # Behind traefik: getClientAddress() = the hop traefik appended (real client).
+      ADDRESS_HEADER: X-Forwarded-For
+      XFF_DEPTH: '1'
       API_INTERNAL_URL: http://api:3001
     ports: ['3100:3000']
     depends_on: [api]

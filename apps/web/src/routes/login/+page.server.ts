@@ -8,7 +8,7 @@ export const load: PageServerLoad = ({ locals }) => {
 };
 
 export const actions: Actions = {
-  default: async ({ request, fetch }) => {
+  default: async ({ request, fetch, getClientAddress }) => {
     const formData = await request.formData();
     const raw = { email: formData.get('email'), password: formData.get('password') };
 
@@ -19,7 +19,9 @@ export const actions: Actions = {
 
     const res = await fetch('/api/auth/login', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      // The API sees this server, not the player: forward the real client IP so
+      // the failed-login limit is per IP+email (a stranger can't lock you out).
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': getClientAddress() },
       body: JSON.stringify(parsed.data)
     });
 

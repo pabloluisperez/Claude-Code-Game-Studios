@@ -80,3 +80,16 @@ describe('isUuid', () => {
     expect(isUuid('-'.repeat(36))).toBe(false);
   });
 });
+
+describe('user squad salaries', () => {
+  it('test_normalize_salaries_keeps_spread_and_total', async () => {
+    const { normalizeSalaries } = await import('../src/lib/server/career');
+    const raw = [1, 1, 2, 4, 8, 3, 2, 1, 5, 2, 1, 6, 2, 3, 1, 2, 4, 1, 2, 3, 1, 2];
+    const out = normalizeSalaries(raw);
+    expect(out).toHaveLength(22);
+    expect(out.reduce((a, b) => a + b, 0)).toBe(44);
+    expect(Math.min(...out)).toBeGreaterThanOrEqual(1);
+    expect(Math.max(...out)).toBeGreaterThan(Math.min(...out)); // chollos/paquetes survive
+    expect(normalizeSalaries([3, 3])).toEqual([2, 2]);
+  });
+});

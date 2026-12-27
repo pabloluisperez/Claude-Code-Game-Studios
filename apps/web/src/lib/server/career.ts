@@ -91,6 +91,7 @@ export async function createCareer(userId: string, c: NewCareer): Promise<string
         currentWeek: 0,
       });
 
+      const salaries = normalizeSalaries(userRoster.map((p) => p.salaryEurK));
       await tx.insert(players).values(
         userRoster.map((p, i) => ({
           clubId: newClub.id,
@@ -109,7 +110,7 @@ export async function createCareer(userId: string, c: NewCareer): Promise<string
           resistencia: p.resistencia,
           agresividad: p.agresividad,
           calidad: p.calidad,
-          salaryEurK: 2,
+          salaryEurK: salaries[i]!,
           contractStartWeek: p.contractStartWeek,
           contractEndWeek: p.contractEndWeek,
           traits: [...pickTraits(`${newPlaythrough.id}:user:${i}:${p.firstName}${p.lastName}`)],
@@ -434,4 +435,29 @@ export async function createCareer(userId: string, c: NewCareer): Promise<string
       return newPlaythrough.id;
     });
 
+}
+
+/** Starting wage bill per player (k€/week): 22 players → 44 k€/week. */
+export const USER_SALARY_MEAN_EUR_K = 2;
+
+/**
+ * Keep the generator's chollo/paquete spread (world-gen computeSalary) but
+ * rescale it so the squad's total stays at mean × n — the economy is tuned to
+ * that bill. Every player earns ≥ 1 k€; rounding is largest-remainder so the
+ * total lands within n of the target even when the floor kicks in.
+ */
+export function normalizeSalaries(raw: number[], mean = USER_SALARY_MEAN_EUR_K): number[] {
+  const sum = raw.reduce((a, b) => a + b, 0);
+  if (!raw.length || sum <= 0) return raw.map(() => mean);
+  const target = mean * raw.length;
+  const exact = raw.map((r) => (r / sum) * target);
+  const out = exact.map((e) => Math.max(1, Math.floor(e)));
+  let left = target - out.reduce((a, b) => a + b, 0);
+  const order = exact.map((e, i) => [e - Math.floor(e), i] as const).sort((a, b) => b[0] - a[0]);
+  for (const [, i] of order) {
+    if (left <= 0) break;
+    out[i]! += 1;
+    left -= 1;
+  }
+  return out;
 }
