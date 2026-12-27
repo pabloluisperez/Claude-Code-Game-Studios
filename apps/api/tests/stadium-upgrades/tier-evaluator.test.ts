@@ -224,6 +224,33 @@ describeDB('tier-up doble-gate evaluator', () => {
     expect(aItem?.weeksRemaining).toBe(6);
   });
 
+  it('test_tick_all_clubs_one_club_failure_does_not_abort_the_rest', async () => {
+    // Arrange: 2 clubs with obras; ticking A throws (item vanished mid-run).
+    const a = await setupClub({ budget: 10000 });
+    const b = await setupClub({ budget: 10000 });
+    track(a);
+    track(b);
+    await buy({ clubId: a.clubId, itemSlug: 'gradas-n1-norte' });
+    await buy({ clubId: b.clubId, itemSlug: 'gradas-n1-norte' });
+    const { tickClub } = await import('../../src/modules/stadium-upgrades/service.js');
+    const seen: string[] = [];
+    const tick: typeof tickClub = async (clubId, deps) => {
+      seen.push(clubId);
+      if (clubId === a.clubId) throw new Error('decrementWeeksRemaining failed: no row returned');
+      return clubId === b.clubId ? tickClub(clubId, deps) : { kind: 'no_active' as const };
+    };
+
+    // Act
+    const result = await tickAllClubsWithActiveUpgrades({ tick });
+
+    // Assert: B still ticked, failure not counted.
+    expect(seen).toContain(b.clubId);
+    expect(result.ticked).toBe(seen.length - 1);
+    const [bItem] = await db.select().from(stadiumUpgradeItems)
+      .where(eq(stadiumUpgradeItems.clubId, b.clubId));
+    expect(bItem?.weeksRemaining).toBe(5);
+  });
+
   it('test_tick_all_clubs_obra_progresses_week_by_week_and_completes', async () => {
     // Arrange: club with a T1 item (duration=6 weeks).
     const ids = await setupClub({ budget: 100_000 });

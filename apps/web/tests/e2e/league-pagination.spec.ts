@@ -11,6 +11,8 @@ import { test, expect } from '@playwright/test';
 const uniq = () => Math.random().toString(36).slice(2, 10);
 
 test('league standings accumulate as weeks advance', async ({ page }) => {
+  // 6 week advances: ~18 s alone, >30 s (default) when the full suite shares the DB.
+  test.setTimeout(90_000);
   const username = `playwright_${uniq()}`;
   const email = `${username}@e2e.test`;
   const password = 'TestPassword123!';
