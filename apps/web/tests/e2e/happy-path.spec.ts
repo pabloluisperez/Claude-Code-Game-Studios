@@ -34,6 +34,7 @@ test.describe('Sprint 7 happy-path smoke', () => {
   test('signup → club → advance season weeks → match route → finance route', async ({
     page,
   }) => {
+    await page.addInitScript(() => localStorage.setItem('tsm-welcome-seen', '1'));
     const username = `e2e_${uniq()}`;
     const email = `${username}@e2e.test`;
     const password = 'TestPassword123!';

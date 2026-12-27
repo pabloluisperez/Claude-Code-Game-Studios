@@ -13,7 +13,7 @@
  *      replay so it can be re-watched.
  */
 
-import { db, players, clubs, fixtures, matchSessions, worldSnapshots, clubFans, eq, and, ne, desc, inArray, sql } from '@smt/db';
+import { db, players, clubs, fixtures, matchSessions, worldSnapshots, clubFans, playthroughs, eq, and, ne, desc, inArray, sql } from '@smt/db';
 import {
   arcade,
   type QuickMatchResult,
@@ -224,6 +224,18 @@ export function resolveKitClash(home: ArcadeTeamInput, away: ArcadeTeamInput): A
 }
 
 /** Build both teams for any fixture (used by the 2D viewer too). */
+/**
+ * A user fixture can only be played once its week has arrived (current or
+ * overdue) — never ahead of the calendar, whatever URL is opened.
+ */
+export async function fixtureIsDue(playthroughId: string, fixtureId: string): Promise<boolean> {
+  const [[pt], [fx]] = await Promise.all([
+    db.select({ week: playthroughs.currentWeek }).from(playthroughs).where(eq(playthroughs.id, playthroughId)).limit(1),
+    db.select({ week: fixtures.week }).from(fixtures).where(eq(fixtures.id, fixtureId)).limit(1),
+  ]);
+  return Boolean(pt && fx && fx.week <= pt.week);
+}
+
 export async function loadFixtureTeams(fixtureId: string): Promise<{ home: ArcadeTeamInput; away: ArcadeTeamInput; fx: { homeClubId: string; awayClubId: string; status: string } } | null> {
   const [fx] = await db
     .select({ homeClubId: fixtures.homeClubId, awayClubId: fixtures.awayClubId, status: fixtures.status })
@@ -302,6 +314,7 @@ export async function prepareArcadeSession(args: {
   if (!teams || teams.fx.status !== 'scheduled') return { kind: 'unavailable' };
   const side = teams.fx.homeClubId === clubId ? 'home' : teams.fx.awayClubId === clubId ? 'away' : null;
   if (!side) return { kind: 'unavailable' };
+  if (!(await fixtureIsDue(playthroughId, fixtureId))) return { kind: 'unavailable' };
 
   const [existing] = await db
     .select()

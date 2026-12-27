@@ -28,6 +28,8 @@ import {
 import { playSingleFixture } from '$lib/server/match-day-runner';
 import { emitUserMatchResultEffects } from '$lib/server/user-match-result';
 import { checkLimit, RATE_LIMITS } from '$lib/server/rate-limit';
+import { onboardingSteps } from '$lib/server/onboarding';
+import { arcadeSessionStatus } from '$lib/server/arcade-match';
 
 export const load: PageServerLoad = async ({ parent, url }) => {
   const { user, activePlaythrough } = await parent();
@@ -242,6 +244,11 @@ export const load: PageServerLoad = async ({ parent, url }) => {
 
   return {
     hasPlaythrough: true as const,
+    todayArcadeStatus: await (async () => {
+      const f = nextFixtures.find((nf) => nf.week === week);
+      return f ? arcadeSessionStatus(f.id) : ('none' as const);
+    })(),
+    onboarding: await onboardingSteps(user.id, activePlaythrough.id, activePlaythrough.clubId),
     worldState: (latestSnapshot?.worldState ?? null) as Record<string, number> | null,
     squadFitnessAvg,
     startersFitnessAvg,

@@ -19,7 +19,19 @@ test.describe('Arcade match', () => {
     test.setTimeout(300_000);
     await careerToMatchday(page);
 
-    // ── Mode choice → arcade, Fácil, 4 minutes ─────────────────────
+    // ── Future fixtures are previews only: no playing ahead of the calendar ─
+    await page.goto('/calendar');
+    const hrefs = await page.locator('a[href^="/match/"]').evaluateAll((as) => as.map((a) => a.getAttribute('href')!));
+    const future = hrefs[hrefs.length - 1]!;
+    await page.goto(future);
+    await expect(page.getByTestId('match-not-yet')).toBeVisible();
+    await expect(page.getByRole('heading', { name: /jugarlo t[úu]/i })).toHaveCount(0);
+    const play = await page.goto(`${future}/play?dif=facil&min=4`);
+    expect(play?.status()).toBe(409);
+    await page.goto('/dashboard');
+    await expect(page.getByTestId('match-of-the-day')).toBeVisible();
+
+    // ── Mode choice (on the dashboard) → arcade, Fácil, 4 minutes ──
     await page.locator('select[name="dif"]').selectOption('facil');
     await page.locator('select[name="min"]').selectOption('4');
     await page.getByRole('button', { name: /jugar partido/i }).click();

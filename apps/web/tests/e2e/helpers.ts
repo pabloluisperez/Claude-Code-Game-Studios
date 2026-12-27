@@ -46,7 +46,13 @@ export async function installBot(page: Page, speed: number): Promise<void> {
   }, speed);
 }
 
+/** Pre-dismiss the first-visit welcome dialog (covered by mobile.spec). */
+export async function skipWelcome(page: Page): Promise<void> {
+  await page.addInitScript(() => localStorage.setItem('tsm-welcome-seen', '1'));
+}
+
 export async function careerToMatchday(page: Page, prefix = 'arcade'): Promise<string> {
+  await skipWelcome(page);
   const username = `${prefix}_${uniq()}`;
   await page.goto('/signup');
   await page.getByLabel(/usuario|username/i).fill(username);
@@ -62,7 +68,7 @@ export async function careerToMatchday(page: Page, prefix = 'arcade'): Promise<s
   await expect(page).toHaveURL(/\/dashboard/, { timeout: 20_000 });
 
   // ── Advance to the user's matchday fixture ─────────────────────
-  const goMatch = page.getByRole('link', { name: /ir al partido/i });
+  const goMatch = page.getByTestId('match-of-the-day');
   const btn = (re: RegExp) => page.getByRole('button', { name: re }).first();
   const done = btn(/volver al dashboard/i);
   const toMatchDay = btn(/avanzar a d[íi]a de partido/i);
@@ -79,9 +85,12 @@ export async function careerToMatchday(page: Page, prefix = 'arcade'): Promise<s
       else if (await resume.isVisible()) await resume.click();
       await page.waitForTimeout(500);
     }
+    // The modal stays up as a cover until the post-advance navigation lands;
+    // checking the dashboard before that re-clicks "Avanzar" (double advance).
+    await expect(page.locator('.advance-modal')).toBeHidden({ timeout: 90_000 });
     await page.waitForLoadState('networkidle');
   }
-  await page.getByRole('link', { name: /ir al partido/i }).click();
-  await expect(page.getByRole('heading', { name: /jugarlo t[úu]/i })).toBeVisible({ timeout: 15_000 });
+  // Today's fixture is shown big on the dashboard with the play/manage choice.
+  await expect(goMatch.getByRole('heading', { name: /jugarlo t[úu]/i })).toBeVisible({ timeout: 15_000 });
   return username;
 }

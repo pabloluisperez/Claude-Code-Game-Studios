@@ -16,6 +16,7 @@ const uniq = () => Math.random().toString(36).slice(2, 10);
 
 test.describe('Cascada FC — full MVP flow', () => {
   test('user can sign up, create a career, advance weeks, and see league progress', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('tsm-welcome-seen', '1'));
     const username = `playwright_${uniq()}`;
     const email = `${username}@e2e.test`;
     const password = 'TestPassword123!';

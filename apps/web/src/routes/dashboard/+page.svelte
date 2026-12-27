@@ -15,6 +15,8 @@
   import { eventDisplay } from '$lib/event-labels';
   import Avatar from '$lib/components/avatar.svelte';
   import { isFemaleName } from '$lib/name-gender';
+  import Onboarding from '$lib/components/onboarding.svelte';
+  import MatchModeChoice from '$lib/components/match-mode-choice.svelte';
 
   let { data }: { data: PageData } = $props();
 
@@ -365,34 +367,41 @@
             />
           </form>
           <button
+            id="avanzar"
             type="button"
             class="btn btn-primary btn-md"
             onclick={handleAdvanceClick}
           >
             ▶ Avanzar semana
           </button>
+          {#if userMatchThisWeek}
+            <span class="text-xs opacity-70">Si avanzas sin jugarlo, tu partido de hoy se simula.</span>
+          {/if}
         </div>
       </div>
     </section>
 
-    <!-- Phase 2C (ADR-033): your fixture this matchday is waiting to be played
-         (left scheduled by runMatchDay). Prominent CTA into /match. -->
+    <!-- Today's fixture, big, with the play/manage choice right here (ADR-034).
+         Only the current week's match is playable; later ones are previews. -->
     {#if userMatchThisWeek}
-      <section class="card bg-primary/10 border-2 border-primary shadow-lg">
-        <div class="card-body p-4 flex-row items-center justify-between flex-wrap gap-3">
-          <div>
-            <div class="text-xs uppercase opacity-70 tracking-wider">⚽ Tu partido de la jornada</div>
-            <h3 class="font-bold text-xl mt-1">
-              {userMatchThisWeek.isHome ? '🏠' : '✈️'} vs {userMatchThisWeek.opponentName}
-              <span class="opacity-50 text-sm font-normal ml-2">Jor {userMatchThisWeek.matchday}</span>
-            </h3>
-          </div>
-          <a href="/match/{userMatchThisWeek.id}?return=dashboard" class="btn btn-primary btn-lg">
-            ▶ Ir al partido
-          </a>
-        </div>
-      </section>
+      {@const m = userMatchThisWeek}
+      <div id="partido-de-hoy" data-testid="match-of-the-day">
+        <MatchModeChoice
+          fixtureId={m.id}
+          homeName={m.isHome ? (data.activePlaythrough?.clubName ?? 'Tu club') : m.opponentName}
+          awayName={m.isHome ? m.opponentName : (data.activePlaythrough?.clubName ?? 'Tu club')}
+          arcadeStatus={data.todayArcadeStatus}
+          heading="⚽ ¡Hoy hay partido! · Jornada {m.matchday}"
+          meta="{m.isHome ? '🏠 En casa' : '✈️ Fuera'}{m.opponentPosition !== null ? ` · rival ${m.opponentPosition}º en la liga` : ''} · {m.date.display}"
+        />
+      </div>
     {/if}
+
+    {#if data.activePlaythrough}
+      <Onboarding steps={data.onboarding} careerId={data.activePlaythrough.id} />
+    {/if}
+
+
 
     <!-- Sprint 12 walkthrough fix (Pablo Part B): STOP-event halt banner.
          When the orchestrator halts mid-week, the form action redirects to
@@ -591,29 +600,22 @@
             <p class="opacity-60 text-xs">No hay nada agendado. Pretemporada en marcha.</p>
           {/if}
 
-          {#each nextFixtures as f}
-            {@const isToday = f.week === data.week}
-            <a
-              href="/match/{f.id}{isToday ? '?autoplay=1&return=dashboard' : ''}"
-              class="flex items-center justify-between p-3 rounded
-                     {isToday ? 'bg-primary/20 border-2 border-primary' : 'bg-base-200 hover:bg-base-300'}"
+          {#each nextFixtures.filter((nf) => nf.id !== userMatchThisWeek?.id) as f (f.id)}
+            <div
+              class="flex items-center justify-between p-3 rounded bg-base-200"
+              title="Se juega el {f.date.display}: avanza el calendario hasta esa semana"
             >
               <div class="flex-1">
-                <div class="text-xs opacity-70">
-                  {#if isToday}
-                    <span class="badge badge-primary badge-sm mr-1">¡HOY!</span>
-                  {/if}
-                  ⚽ Partido · {f.date.display}
-                </div>
-                <div class="font-semibold {isToday ? 'text-lg' : ''}">
+                <div class="text-xs opacity-70">⚽ Partido · {f.date.display}</div>
+                <div class="font-semibold">
                   {f.isHome ? '🏠' : '✈️'} vs {f.opponentName}
                   {#if f.opponentPosition !== null}
                     <span class="opacity-60 text-sm font-normal">({f.opponentPosition}º)</span>
                   {/if}
                 </div>
               </div>
-              <span class="badge badge-primary">Jor {f.matchday}</span>
-            </a>
+              <span class="badge badge-ghost">🔒 Jor {f.matchday}</span>
+            </div>
           {/each}
 
           <!-- Bug P1 fix (playtest 2026-05-21 Pablo): events now route to the

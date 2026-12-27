@@ -29,6 +29,8 @@ import {
 } from '@smt/db';
 import { computeEffectiveTicketPrice } from '@smt/shared/sim/economy/revenue';
 import { playSingleFixture } from '$lib/server/match-day-runner';
+import { fixtureIsDue } from '$lib/server/arcade-match';
+import { weekToDate } from '@smt/shared';
 import { emitUserMatchResultEffects } from '$lib/server/user-match-result';
 import {
   startInteractiveMatch,
@@ -115,10 +117,13 @@ export const load: PageServerLoad = async ({ params, parent, url }) => {
   let interactive: Awaited<ReturnType<typeof buildInteractiveView>> | null = null;
   // ADR-034: before kick-off the user picks arcade (play it) or manager mode.
   let modeChoice: { arcadeStatus: 'none' | 'ready' | 'abandoned' } | null = null;
-  const isUserScheduled =
+  const isOwnScheduled =
     fx.status === 'scheduled' &&
     activePlaythrough &&
     (fx.homeClubId === activePlaythrough.clubId || fx.awayClubId === activePlaythrough.clubId);
+  // Future fixture: preview only — it's played when the calendar reaches its week.
+  const notYet = Boolean(isOwnScheduled && activePlaythrough && !(await fixtureIsDue(activePlaythrough.id, fx.id)));
+  const isUserScheduled = isOwnScheduled && !notYet;
   if (isUserScheduled && activePlaythrough) {
     const [latest] = await db
       .select({ state: matchSessions.state, currentTick: matchSessions.currentTick })
@@ -310,6 +315,7 @@ export const load: PageServerLoad = async ({ params, parent, url }) => {
   return {
     fixture: fx,
     modeChoice,
+    notYet: notYet ? { date: weekToDate(fx.week).display, matchday: fx.matchday } : null,
     viewer,
     otherFixtures,
     liveStandings,
