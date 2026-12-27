@@ -19,8 +19,9 @@ import {
   inArray,
 } from '@smt/db';
 import { weekToDate } from '@smt/shared';
+import { communityPending } from '$lib/server/community';
 
-export const load: LayoutServerLoad = async ({ locals }) => {
+export const load: LayoutServerLoad = async ({ locals, url }) => {
   if (!locals.user) {
     return { user: null, activePlaythrough: null, badges: null };
   }
@@ -214,6 +215,8 @@ export const load: LayoutServerLoad = async ({ locals }) => {
       inboxUnread: Number(unreadTotal?.count ?? 0),
       pendingSponsorDecisions: Number(pendingSponsorDecisions?.count ?? 0),
       lineupHasUnavailable,
+      // On /comunidad itself everything is being seen right now → no badge.
+      community: url.pathname.startsWith('/comunidad') ? 0 : await communityPending(locals.user.id, active.id).catch(() => 0),
     },
   };
 };

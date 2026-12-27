@@ -25,7 +25,7 @@ import {
   asc,
   sql,
 } from '@smt/db';
-import { LEAGUE_KICKOFF_WEEK, renderNarrative, sponsorRenewalTemplates } from '@smt/shared';
+import { renderNarrative, sponsorRenewalTemplates } from '@smt/shared';
 
 /**
  * The window in which the user can change the season-ticket price for the

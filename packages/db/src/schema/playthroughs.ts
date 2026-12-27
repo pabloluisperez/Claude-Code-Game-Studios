@@ -33,6 +33,16 @@ export const playthroughs = pgTable('playthroughs', {
     .references(() => clubs.id, { onDelete: 'cascade' }),
   currentWeek: integer('current_week').notNull().default(0),
   /**
+   * Async multiplayer (ADR-035): opt-in public profile. Only public careers can
+   * be visited, followed (fans) or challenged. `publicCode` is the short code
+   * used in /comunidad/<code> links; `eloRating` ranks ghost challenges.
+   */
+  isPublic: boolean('is_public').notNull().default(false),
+  publicCode: text('public_code').unique(),
+  eloRating: integer('elo_rating').notNull().default(1000),
+  /** Last time the user opened /comunidad (challenges/invites after it are 'new'). */
+  communitySeenAt: timestamp('community_seen_at', { withTimezone: true }),
+  /**
    * Day position within the season (0..265 for a 38-week season + buffer).
    *
    * ADR-020 (Day-by-Day Tick): the canonical time-of-day cursor. Lives

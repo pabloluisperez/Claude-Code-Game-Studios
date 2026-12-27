@@ -9,13 +9,14 @@
  */
 
 import {
+  index,
   integer,
   pgTable,
   timestamp,
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { relations, sql } from 'drizzle-orm';
+import { relations } from 'drizzle-orm';
 import { clubs } from './clubs.js';
 import { divisions, seasons } from './leagues.js';
 export const standings = pgTable(
@@ -48,6 +49,7 @@ export const standings = pgTable(
       t.divisionId,
       t.clubId,
     ),
+    byClub: index('standings_by_club').on(t.clubId),
   }),
 );
 

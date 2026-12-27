@@ -114,8 +114,9 @@ describe('Sprint 11 task 11-2 — orchestrator extraction', () => {
       // (ADR-033 Phase 2C) added the "resolve pending user fixture before
       // advancing" guard → bumped 410→440. The action-stays-thin guarantee is
       // covered by the runAdvanceTickFull/advanceDays assertion above.
+      // 2026-12-27 QA hardening: concurrent-advance 409 + form error → 460.
       const lines = dashboardSource.split('\n').length;
-      expect(lines).toBeLessThan(440);
+      expect(lines).toBeLessThan(460);
     });
   });
 });

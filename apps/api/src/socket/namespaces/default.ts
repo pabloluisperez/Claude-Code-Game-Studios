@@ -6,6 +6,7 @@ import type {
   SocketData
 } from '@smt/shared/types/socket';
 import { logger } from '../../lib/logger.js';
+import { clubBelongsToUser } from '../../modules/museum/repo.js';
 
 export function defaultNamespace(
   io: Server<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>
@@ -13,7 +14,8 @@ export function defaultNamespace(
   io.on('connection', (socket) => {
     logger.debug({ socketId: socket.id, userId: socket.data.userId }, 'socket connected');
 
-    socket.on('club:subscribe', (clubId) => {
+    socket.on('club:subscribe', async (clubId) => {
+      if (typeof clubId !== 'string' || !(await clubBelongsToUser(socket.data.userId, clubId).catch(() => false))) return;
       socket.join(`club:${clubId}`);
       logger.debug({ userId: socket.data.userId, clubId }, 'subscribed to club room');
     });

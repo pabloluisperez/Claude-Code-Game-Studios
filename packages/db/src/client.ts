@@ -22,3 +22,8 @@ export {
   loadAdvanceContext,
   type AdvanceContext,
 } from './repos/advance-context.js';
+export {
+  playthroughSeasonIds,
+  inPlaythroughSeasons,
+  inPlaythroughClubs,
+} from './repos/playthrough-scope.js';

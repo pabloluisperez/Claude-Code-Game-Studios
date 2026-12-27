@@ -20,6 +20,8 @@ import {
   standings,
   worldSnapshots,
   playthroughs,
+  seasons,
+  leagues,
   eq,
   and,
   ne,
@@ -29,14 +31,17 @@ import {
 } from '@smt/db';
 import { computeEffectiveTicketPrice } from '@smt/shared/sim/economy/revenue';
 import { playSingleFixture } from '$lib/server/match-day-runner';
+import { fixtureIsDue } from '$lib/server/arcade-match';
+import { isUuid } from '$lib/uuid';
+import { weekToDate } from '@smt/shared';
 import { emitUserMatchResultEffects } from '$lib/server/user-match-result';
 import {
   startInteractiveMatch,
   advanceInteractiveSession,
   type InteractiveState,
 } from '$lib/server/interactive-match';
-import { players as playersTable } from '@smt/db';
-import type { MatchDecision } from '@smt/shared';
+import { players as playersTable, matchSessions } from '@smt/db';
+import { arcade, type MatchDecision } from '@smt/shared';
 
 /** Build the client view for an in-progress interactive session (pause panel). */
 async function buildInteractiveView(st: InteractiveState, userSide: 'home' | 'away') {
@@ -72,9 +77,10 @@ async function buildInteractiveView(st: InteractiveState, userSide: 'home' | 'aw
   };
 }
 
-export const load: PageServerLoad = async ({ params, parent }) => {
+export const load: PageServerLoad = async ({ params, parent, url }) => {
   const { user, activePlaythrough } = await parent();
   if (!user) throw redirect(303, '/login');
+  if (!isUuid(params.matchSessionId)) throw error(404, 'Partido no encontrado');
 
   const homeClubs = alias(clubs, 'home_clubs');
   const awayClubs = alias(clubs, 'away_clubs');
@@ -97,27 +103,51 @@ export const load: PageServerLoad = async ({ params, parent }) => {
           awayScore: fixtures.awayScore,
           matchOutcomeData: fixtures.matchOutcomeData,
           playedAt: fixtures.playedAt,
+          playthroughId: leagues.playthroughId,
         })
         .from(fixtures)
         .innerJoin(homeClubs, eq(homeClubs.id, fixtures.homeClubId))
         .innerJoin(awayClubs, eq(awayClubs.id, fixtures.awayClubId))
+        .innerJoin(seasons, eq(seasons.id, fixtures.seasonId))
+        .innerJoin(leagues, eq(leagues.id, seasons.leagueId))
         .where(eq(fixtures.id, params.matchSessionId))
         .limit(1)
     )[0];
 
   let fx = await selectFixture();
-  if (!fx) throw error(404, 'Match not found');
+  // Only matches of the user's own career (no peeking at other careers).
+  if (!fx || fx.playthroughId !== activePlaythrough?.id) throw error(404, 'Partido no encontrado');
 
   // ADR-033 Phase 3: the user's own fixture is left scheduled by runMatchDay and
   // played INTERACTIVELY here (tick-by-tick with halftime + sub-window pauses).
   // Falls back to a one-shot simulation if the session can't start (so matches
   // never break). `interactive` (when set) drives the live pause/decision UI.
   let interactive: Awaited<ReturnType<typeof buildInteractiveView>> | null = null;
-  const isUserScheduled =
+  // ADR-034: before kick-off the user picks arcade (play it) or manager mode.
+  let modeChoice: { arcadeStatus: 'none' | 'ready' | 'abandoned' } | null = null;
+  const isOwnScheduled =
     fx.status === 'scheduled' &&
     activePlaythrough &&
     (fx.homeClubId === activePlaythrough.clubId || fx.awayClubId === activePlaythrough.clubId);
+  // Future fixture: preview only — it's played when the calendar reaches its week.
+  const notYet = Boolean(isOwnScheduled && activePlaythrough && !(await fixtureIsDue(activePlaythrough.id, fx.id)));
+  const isUserScheduled = isOwnScheduled && !notYet;
   if (isUserScheduled && activePlaythrough) {
+    const [latest] = await db
+      .select({ state: matchSessions.state, currentTick: matchSessions.currentTick })
+      .from(matchSessions)
+      .where(eq(matchSessions.fixtureId, fx.id))
+      .orderBy(desc(matchSessions.createdAt))
+      .limit(1);
+    const managerInProgress = latest && !['completed', 'failed', 'archived', 'arcade'].includes(latest.state);
+    const wantsManager = url.searchParams.get('mode') === 'manager' || url.searchParams.get('skipToEnd') === '1';
+    if (!managerInProgress && !wantsManager) {
+      modeChoice = {
+        arcadeStatus: latest?.state === 'arcade' ? (latest.currentTick > 0 ? 'abandoned' : 'ready') : 'none',
+      };
+    }
+  }
+  if (isUserScheduled && activePlaythrough && !modeChoice) {
     const userSide: 'home' | 'away' = fx.homeClubId === activePlaythrough.clubId ? 'home' : 'away';
     async function oneShotFallback() {
       await playSingleFixture({ playthroughId: activePlaythrough!.id, fixtureId: fx.id });
@@ -280,8 +310,21 @@ export const load: PageServerLoad = async ({ params, parent }) => {
         ? 'away'
         : null;
 
+  // 2D viewer availability (ADR-034).
+  const outcomeData = fx.matchOutcomeData as { events?: { type: string; disallowed?: boolean }[]; arcade?: { config?: { engineVersion?: number } } } | null;
+  const viewer =
+    fx.status === 'played' && outcomeData
+      ? {
+          hasReplay: outcomeData.arcade?.config?.engineVersion === arcade.ARCADE_ENGINE_VERSION,
+          goals: (outcomeData.events ?? []).filter((e) => e.type === 'goal' && !e.disallowed).length,
+        }
+      : null;
+
   return {
     fixture: fx,
+    modeChoice,
+    notYet: notYet ? { date: weekToDate(fx.week).display, matchday: fx.matchday } : null,
+    viewer,
     otherFixtures,
     liveStandings,
     currentWeek: activePlaythrough?.currentWeek ?? 0,

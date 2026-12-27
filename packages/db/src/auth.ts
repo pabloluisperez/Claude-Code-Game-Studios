@@ -2,7 +2,7 @@ import { sha256 } from '@oslojs/crypto/sha2';
 import { encodeBase32LowerCaseNoPadding, encodeHexLowerCase } from '@oslojs/encoding';
 import { eq } from 'drizzle-orm';
 import { db } from './client.js';
-import { sessions, users } from './schema/index.js';
+import { sessions } from './schema/index.js';
 import type { Session, User } from './schema/index.js';
 
 const SESSION_DURATION_MS = 1000 * 60 * 60 * 24 * 30; // 30 days

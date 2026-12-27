@@ -1,3 +1,10 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Mobile: grid/flex children may shrink below their content width (long
+   names, numbers) instead of pushing the page into an empty horizontal scroll. */
+@layer base {
+  .grid > *, .flex > .flex-1 { min-width: 0; }
+  #main-content { overflow-x: clip; }
+}

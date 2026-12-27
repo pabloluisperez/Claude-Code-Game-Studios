@@ -23,6 +23,7 @@ import { db as dbClient, clubs } from '@smt/db';
 import { itemsRequiredForLevel, tierUpReformasGateSatisfied, type StadiumItemTier } from '@smt/shared';
 import { getCatalog } from './catalog.js';
 import { getCompletedItemsCountByLevel } from './service.js';
+import { logger } from '../../lib/logger.js';
 
 type Tx = Parameters<Parameters<typeof dbClient.transaction>[0]>[0] | typeof dbClient;
 
@@ -96,9 +97,10 @@ export async function evaluateTierUp(
  *   counted in the `ticked` return value.
  */
 export async function tickAllClubsWithActiveUpgrades(
-  opts: { excludeClubId?: string } = {},
+  opts: { excludeClubId?: string; clubIds?: readonly string[]; tick?: typeof import('./service.js').tickClub } = {},
 ): Promise<{ ticked: number }> {
   const { excludeClubId } = opts;
+  const only = opts.clubIds ? new Set(opts.clubIds) : null;
 
   // Query distinct club_ids that currently have an in_progress item.
   const result = await dbClient.execute(
@@ -106,7 +108,7 @@ export async function tickAllClubsWithActiveUpgrades(
   );
   const rows = (result as unknown as { rows?: Array<{ club_id: string }> }).rows
     ?? (result as unknown as Array<{ club_id: string }>);
-  const allClubIds = rows.map((r) => r.club_id);
+  const allClubIds = rows.map((r) => r.club_id).filter((id) => !only || only.has(id));
 
   // Exclude the player's club if requested (it is already ticked by Phase 3b
   // in the advance orchestrator — we must not double-tick it).
@@ -119,11 +121,20 @@ export async function tickAllClubsWithActiveUpgrades(
   // does via the orchestrator. Dynamic import avoids a circular dep with
   // service.ts (tier-evaluator already imports from service for
   // getCompletedItemsCountByLevel).
-  const { tickClub } = await import('./service.js');
+  const tickClub = opts.tick ?? (await import('./service.js')).tickClub;
+  // Error-isolated per club: an item that vanished between the SELECT above
+  // and its tick (club deleted, concurrent completion) must not abort the
+  // tick for every remaining AI club.
+  let ticked = 0;
   for (const clubId of clubIds) {
-    await tickClub(clubId, {
-      evaluateTierUp: async (cId, tx) => evaluateTierUp(cId, tx),
-    });
+    try {
+      await tickClub(clubId, {
+        evaluateTierUp: async (cId, tx) => evaluateTierUp(cId, tx),
+      });
+      ticked++;
+    } catch (err) {
+      logger.warn({ err, clubId }, 'stadium tick failed for club; skipping');
+    }
   }
-  return { ticked: clubIds.length };
+  return { ticked };
 }

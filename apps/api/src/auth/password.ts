@@ -11,6 +11,11 @@ export async function hashPassword(password: string): Promise<string> {
   return hash(password, ARGON2_OPTIONS);
 }
 
+/** False (never throws) for a wrong password or a malformed/unusable hash. */
 export async function verifyPassword(hash: string, password: string): Promise<boolean> {
-  return verify(hash, password);
+  try {
+    return await verify(hash, password);
+  } catch {
+    return false;
+  }
 }

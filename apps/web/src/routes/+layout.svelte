@@ -20,9 +20,10 @@
   const navLocked = $derived($matchLock);
 
   // Hide chrome on login/signup/landing
-  const showChrome = $derived(
-    data.user !== null && !$page.url.pathname.startsWith('/login') && !$page.url.pathname.startsWith('/signup'),
-  );
+  const isAuthPage = $derived($page.url.pathname.startsWith('/login') || $page.url.pathname.startsWith('/signup'));
+  const isLanding = $derived($page.url.pathname === '/');
+  // The landing and auth pages always use the public (full-bleed) shell.
+  const showChrome = $derived(data.user !== null && !isAuthPage && !isLanding);
 
   // Polish walkthrough fix (Pablo, post-Sprint-11): sidebar lives off the
   // active playthrough (Dashboard, Squad, Staff, etc. all assume one exists).
@@ -101,31 +102,40 @@
   </div>
 {:else}
   <a href="#main-content" class="skip-link">Saltar al contenido</a>
-  <nav class="navbar bg-base-200 px-4">
-    <div class="flex-1">
-      <a href="/" class="btn btn-ghost text-xl font-bold">Total Soccer Manager</a>
-    </div>
-    <div class="flex-none gap-2">
-      {#if data.user}
-        <span class="text-sm opacity-70">{data.user.username}</span>
-        <form method="POST" action="/logout">
-          <button class="btn btn-ghost btn-sm" type="submit">Logout</button>
-        </form>
-      {:else}
-        <a href="/login" class="btn btn-ghost btn-sm">Login</a>
-        <a href="/signup" class="btn btn-primary btn-sm">Sign up</a>
-      {/if}
-    </div>
-  </nav>
-  <main id="main-content" class="container mx-auto px-4 py-8">
-    {@render children()}
-  </main>
-  <footer class="footer footer-center bg-base-200 text-base-content/70 p-4 text-xs">
-    <nav class="grid grid-flow-col gap-4">
-      <a href="/terms" class="link link-hover">Términos de Servicio</a>
-      <a href="/privacy" class="link link-hover">Privacidad</a>
+  <div class="min-h-screen flex flex-col bg-[#0a0f1e] text-slate-100">
+    <nav class="sticky top-0 z-30 border-b border-white/10 bg-[#0a0f1e]/85 backdrop-blur" aria-label="Principal">
+      <div class="mx-auto flex max-w-6xl items-center gap-2 px-4 py-2">
+        <a href="/" class="flex items-center gap-2 font-black uppercase tracking-tight text-lg">
+          <img src="/icons/icon-64.png" alt="" class="h-8 w-8" />
+          <span class="hidden sm:inline">Total Soccer <span class="text-amber-300">Manager</span></span>
+          <span class="sm:hidden">TS<span class="text-amber-300">M</span></span>
+        </a>
+        <div class="ml-auto flex items-center gap-1 sm:gap-2">
+          <a href="/ranking" class="btn btn-ghost btn-sm text-slate-200 px-2 sm:px-3">Ranking</a>
+          {#if data.user}
+            <a href="/game" class="btn btn-sm border-0 bg-amber-400 text-slate-900 hover:bg-amber-300">Ir al juego</a>
+            <form method="POST" action="/logout">
+              <button class="btn btn-ghost btn-sm text-slate-300" type="submit">Salir</button>
+            </form>
+          {:else}
+            <a href="/login" class="btn btn-ghost btn-sm text-slate-200 px-2 sm:px-3">Entrar</a>
+            <a href="/signup" class="btn btn-sm border-0 bg-amber-400 text-slate-900 hover:bg-amber-300">Crear cuenta</a>
+          {/if}
+        </div>
+      </div>
     </nav>
-  </footer>
+    <main id="main-content" class="flex-1 {isLanding || isAuthPage ? '' : 'container mx-auto px-4 py-8'}">
+      {@render children()}
+    </main>
+    <footer class="border-t border-white/10 px-4 py-6 text-center text-xs text-slate-400">
+      <nav class="flex justify-center gap-4">
+        <a href="/ranking" class="link link-hover">Ranking</a>
+        <a href="/terms" class="link link-hover">Términos de Servicio</a>
+        <a href="/privacy" class="link link-hover">Privacidad</a>
+      </nav>
+      <p class="mt-2">Total Soccer Manager · Juego de fútbol por navegador</p>
+    </footer>
+  </div>
 {/if}
 
 <style>

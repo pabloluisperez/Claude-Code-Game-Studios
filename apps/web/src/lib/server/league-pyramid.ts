@@ -220,6 +220,9 @@ export async function persistPyramid(
     rng: () => number;
     seasonStartWeek: number;
     excludeClubNames: ReadonlySet<string>;
+    /** AI clubs already created (with rosters) for the user's group — used
+     *  instead of generating lightweight ones there. */
+    userGroupAiClubIds?: readonly string[];
   },
 ): Promise<{
   userDivisionId: string;
@@ -245,16 +248,17 @@ export async function persistPyramid(
   }
 
   // 2. Generate + insert AI clubs.
+  const inUserGroup = (c: { tier: number; groupIndex: number }) =>
+    c.tier === args.userTier && c.groupIndex === args.userGroupIndex;
   const aiClubs = generatePyramidClubs({
     rng: args.rng,
     userTier: args.userTier,
     userGroupIndex: args.userGroupIndex,
     excludeNames: args.excludeClubNames,
-  });
+  }).filter((c) => !(args.userGroupAiClubIds?.length && inUserGroup(c)));
 
-  // Map division key (tier:groupIndex) → division UUID.
+  // Division key (tier:groupIndex).
   const divKey = (t: number, g: number) => `${t}:${g}`;
-  const divIdByKey = new Map(divisionRows.map((d) => [divKey(d.tier, d.groupIndex), d.id]));
 
   // Bulk-insert AI clubs (lightweight — no players).
   const aiClubRows = await tx
@@ -262,6 +266,7 @@ export async function persistPyramid(
     .values(
       aiClubs.map((c) => ({
         managerId: null,
+        playthroughId: args.playthroughId,
         name: c.name,
         city: c.city,
         division: c.tier === 1 ? 'first' as const
@@ -294,7 +299,7 @@ export async function persistPyramid(
   // Add user club to its division group.
   const userKey = divKey(args.userTier, args.userGroupIndex);
   const userDivArr = clubsByDiv.get(userKey) ?? [];
-  userDivArr.push(args.userClubId);
+  userDivArr.push(...(args.userGroupAiClubIds ?? []), args.userClubId);
   clubsByDiv.set(userKey, userDivArr);
 
   // 4. For each division: create season + fixtures + standings.

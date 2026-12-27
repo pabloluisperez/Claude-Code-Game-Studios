@@ -9,7 +9,7 @@
   import ClubShield from '$lib/components/club-shield.svelte';
   import type { PageData, ActionData } from './$types';
 
-  let { data, form }: { data: PageData; form: ActionData } = $props();
+  let { data }: { data: PageData; form: ActionData } = $props();
 
   // Offer modal state
   let offerPlayerId = $state<string | null>(null);

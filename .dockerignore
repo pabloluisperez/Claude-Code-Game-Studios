@@ -1,0 +1,13 @@
+**/node_modules
+**/dist
+**/.svelte-kit
+**/test-results
+.git
+.mcp.json
+**/.env
+**/.env.*
+assets/sprites/_raw
+production
+.claude
+.codegraph
+*.log

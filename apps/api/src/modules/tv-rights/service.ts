@@ -14,7 +14,6 @@ import { and, desc, eq, sql } from 'drizzle-orm';
 import {
   calendarEvents,
   managerProfiles,
-  tvContracts,
   worldSnapshots,
   type TVCancelReason,
 } from '@smt/db';
@@ -27,7 +26,6 @@ import {
   calculateTVRate,
   FAN_LOYALTY_PER_REJECTION,
   parseCorruption,
-  TVRangeError,
   XP_NACIONAL_SIGN,
   XP_REGIONAL_SIGN,
   type AuctionContext,

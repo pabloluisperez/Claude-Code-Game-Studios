@@ -78,13 +78,6 @@
     }
   });
 
-  function dangerColor(d: BucketDef['danger']): string {
-    if (d === 'good') return 'btn-success';
-    if (d === 'warn') return 'btn-warning';
-    if (d === 'bad') return 'btn-error';
-    return '';
-  }
-
   // Playtest PT-1 fix (Pablo 2026-05-21 Sprint 12): when sorting by
   // position, respect the football ordering (POR → DEF → MED → DEL)
   // instead of alphabetical. Other sort keys keep the generic comparator.
@@ -129,12 +122,13 @@
   );
 
   // Pablo 2026-05-26: ▲/▼ delta indicator next to each attribute.
-  function attrDelta(current: number, prev: number | null | undefined): string {
-    if (prev == null || prev === current) return '';
-    if (current > prev) return ` <span class="text-success text-xs" title="Subió desde ${prev}">▲${current - prev}</span>`;
-    return ` <span class="text-error text-xs" title="Bajó desde ${prev}">▼${prev - current}</span>`;
-  }
 </script>
+
+{#snippet attrDelta(current: number, prev: number | null | undefined)}
+  {#if prev != null && prev !== current}
+    {#if current > prev}<span class="ml-1 text-success text-xs" title="Subió desde {prev}">▲{current - prev}</span>{:else}<span class="ml-1 text-error text-xs" title="Bajó desde {prev}">▼{prev - current}</span>{/if}
+  {/if}
+{/snippet}
 
 <div class="space-y-6">
   <header>
@@ -310,11 +304,11 @@
                   </div>
                 </td>
                 <td><span class="badge badge-outline badge-sm">{posLabel(p.position)}</span></td>
-                <td class="text-right font-mono font-bold border-l border-base-300">{p.skill}{@html attrDelta(p.skill, p.prevAttrs?.skill)}</td>
-                <td class="text-right font-mono opacity-90">{p.velocidad}{@html attrDelta(p.velocidad, p.prevAttrs?.velocidad)}</td>
-                <td class="text-right font-mono opacity-90">{p.resistencia}{@html attrDelta(p.resistencia, p.prevAttrs?.resistencia)}</td>
-                <td class="text-right font-mono opacity-90">{p.agresividad}{@html attrDelta(p.agresividad, p.prevAttrs?.agresividad)}</td>
-                <td class="text-right font-mono opacity-90">{p.calidad}{@html attrDelta(p.calidad, p.prevAttrs?.calidad)}</td>
+                <td class="text-right font-mono font-bold border-l border-base-300">{p.skill}{@render attrDelta(p.skill, p.prevAttrs?.skill)}</td>
+                <td class="text-right font-mono opacity-90">{p.velocidad}{@render attrDelta(p.velocidad, p.prevAttrs?.velocidad)}</td>
+                <td class="text-right font-mono opacity-90">{p.resistencia}{@render attrDelta(p.resistencia, p.prevAttrs?.resistencia)}</td>
+                <td class="text-right font-mono opacity-90">{p.agresividad}{@render attrDelta(p.agresividad, p.prevAttrs?.agresividad)}</td>
+                <td class="text-right font-mono opacity-90">{p.calidad}{@render attrDelta(p.calidad, p.prevAttrs?.calidad)}</td>
                 <td class="text-right font-mono opacity-70 border-l border-base-300">{p.form}</td>
                 <td class="text-right font-mono opacity-70">{p.morale}</td>
                 <td class="text-right font-mono opacity-70">{p.fitness}</td>
@@ -353,7 +347,7 @@
           { label: 'Calidad', value: selected.calidad, prev: prev?.calidad, hint: 'Pase, remate, regate' },
         ]}
         <div class="modal modal-open">
-          <div class="modal-box max-w-2xl">
+          <div class="modal-box max-w-2xl" role="dialog" aria-modal="true" aria-label="Ficha de {selected.firstName} {selected.lastName}">
             <div class="flex gap-4 items-center">
               <Avatar seed={`player:${selected.id}:${selected.firstName}${selected.lastName}`} size={88} framed />
               <div class="flex-1">
@@ -404,7 +398,7 @@
                           {#if a.value > a.prev}
                             <span class="text-success text-xs" title="Subió desde {a.prev}">▲{a.value - a.prev}</span>
                           {:else}
-                            <span class="text-error text-xs" title="Bajó desde {a.prev}">▼{a.prev - a.value}</span>
+                            <span class="ml-1 text-error text-xs" title="Bajó desde {a.prev}">▼{a.prev - a.value}</span>
                           {/if}
                         {/if}
                       </div>
@@ -494,3 +488,5 @@
     {/if}
   {/if}
 </div>
+
+<svelte:window onkeydown={(e) => { if (e.key === 'Escape' && selected) selected = null; }} />

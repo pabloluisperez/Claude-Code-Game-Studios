@@ -7,10 +7,11 @@
 <script lang="ts">
   import { page } from '$app/stores';
   import ClubShield from './club-shield.svelte';
+  import { afterNavigate } from '$app/navigation';
 
   interface Props {
     open: boolean;
-    badges: { pendingStops: number; unreadUrgent: number; pendingSponsorDecisions?: number; lineupHasUnavailable?: number } | null | undefined;
+    badges: { pendingStops: number; unreadUrgent: number; pendingSponsorDecisions?: number; lineupHasUnavailable?: number; community?: number } | null | undefined;
     clubInfo?: {
       name: string;
       division: string;
@@ -48,6 +49,7 @@
     if (href === '/dashboard') return badges.unreadUrgent;
     if (href === '/finance?tab=patrocinadores') return badges.pendingSponsorDecisions ?? 0;
     if (href === '/lineup') return badges.lineupHasUnavailable ?? 0;
+    if (href === '/comunidad') return badges.community ?? 0;
     return 0;
   }
 
@@ -95,6 +97,8 @@
       ],
     },
     { kind: 'link', href: '/manager', icon: '🧠', label: 'Mánager' },
+    { kind: 'link', href: '/comunidad', icon: '🌍', label: 'Comunidad' },
+    { kind: 'link', href: '/dashboard?guia=1', icon: '❓', label: 'Guía' },
   ];
 
   function isActive(href: string): boolean {
@@ -118,13 +122,36 @@
   function groupHasActive(children: NavLink[]): boolean {
     return children.some((c) => isActive(c.href));
   }
+
+  // Mobile drawer: close after following a link.
+  afterNavigate(() => {
+    open = false;
+  });
 </script>
 
+<svelte:window onkeydown={(e) => { if (e.key === 'Escape') open = false; }} />
+
+{#if open}
+  <!-- Mobile: tap outside the drawer to close it. -->
+  <button
+    type="button"
+    class="fixed inset-0 z-30 bg-black/50 md:hidden"
+    aria-label="Cerrar menú"
+    onclick={() => (open = false)}
+  ></button>
+{/if}
+
 <aside
-  class="bg-base-200 w-64 h-screen sticky top-0 transition-transform duration-200 z-20
+  class="bg-base-200 w-64 h-[100dvh] overflow-y-auto top-0 left-0 transition-transform duration-200 z-40
          md:translate-x-0 {open ? 'translate-x-0' : '-translate-x-full'}
-         md:relative absolute"
+         md:sticky fixed"
 >
+  <button
+    type="button"
+    class="btn btn-ghost btn-sm btn-circle absolute right-1 top-1 md:hidden"
+    aria-label="Cerrar menú"
+    onclick={() => (open = false)}
+  >✕</button>
   <div class="p-3 border-b border-base-300">
     {#if clubInfo}
       <div class="flex items-start gap-2">

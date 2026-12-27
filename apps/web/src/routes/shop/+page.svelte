@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
   import { enhance } from '$app/forms';
-  import { merchUnitCost, merchBatchCost, merchLeadTimeWeeks } from '@smt/shared';
+  import { merchUnitCost, merchBatchCostEurK, merchLeadTimeWeeks } from '@smt/shared';
   import type { PageData, ActionData } from './$types';
   let { data, form }: { data: PageData; form: ActionData } = $props();
 
@@ -21,9 +21,6 @@
     { item: 'beer', icon: '🍺', label: 'Cerveza', key: 'concessionBeerPrice' },
     { item: 'water', icon: '💧', label: 'Agua', key: 'concessionWaterPrice' },
   ] as const;
-
-  type Club = NonNullable<Extract<PageData, { hasPlaythrough: true }>['club']>;
-  function field<K extends keyof Club>(c: Club, k: K): Club[K] { return c[k]; }
 
   // Local slider state. Initialized from the club's SAVED prices on load (the
   // old `||=` effect never overrode the non-zero defaults, so sliders ignored
@@ -83,7 +80,7 @@
         {@const inProgress = md.mfgQty > 0}
         {@const qSel = mfgQty[m.kind] ?? 500}
         {@const unit = merchUnitCost(m.kind, qSel)}
-        {@const total = merchBatchCost(m.kind, qSel)}
+        {@const total = merchBatchCostEurK(m.kind, qSel)}
         {@const weeks = merchLeadTimeWeeks(qSel)}
         <section class="card bg-base-100 shadow">
           <div class="card-body">
@@ -93,7 +90,7 @@
                 <h2 class="card-title">{m.label}</h2>
                 <div class="text-sm opacity-70">
                   Stock: <span class="font-mono font-bold {md.stock === 0 ? 'text-error' : ''}">{md.stock}</span> uds
-                  · Coste medio fab.: <span class="font-mono">{md.unitCost} k€/ud</span>
+                  · Coste medio fab.: <span class="font-mono">{md.unitCost} €/ud</span>
                 </div>
               </div>
             </div>
@@ -119,7 +116,7 @@
                       <span>50</span><span>5000</span>
                     </div>
                     <div class="text-sm mt-2 flex items-baseline justify-between">
-                      <span>≈ <span class="font-mono">{unit}</span> k€/ud</span>
+                      <span>≈ <span class="font-mono">{unit}</span> €/ud</span>
                       <span class="font-mono font-bold text-base">Total {total} k€</span>
                     </div>
                     <button type="submit" class="btn btn-sm btn-primary w-full mt-2">Encargar pedido</button>

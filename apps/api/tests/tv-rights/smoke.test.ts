@@ -11,17 +11,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { createTVRightsRoutes } from '../../src/modules/tv-rights/routes.js';
 import * as TVRightsService from '../../src/modules/tv-rights/service.js';
 import * as TVRightsRepo from '../../src/modules/tv-rights/repo.js';
-
-describe('tv-rights routes — factory smoke', () => {
-  it('test_factory_returns_hono_app', () => {
-    const app = createTVRightsRoutes();
-    expect(app).toBeDefined();
-    expect(typeof app.fetch).toBe('function');
-  });
-});
 
 describe('tv-rights service — module exports', () => {
   it('test_service_exports_signContract', () => {

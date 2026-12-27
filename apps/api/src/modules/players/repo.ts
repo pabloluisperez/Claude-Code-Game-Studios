@@ -17,7 +17,6 @@ import type { db as DBType } from '@smt/db';
 /** Canonical denominator for squad_available_pct per league-system.md Rule 8. */
 export const SQUAD_REGISTERED_SIZE = 25;
 
-type DBHandle = typeof DBType | Parameters<typeof DBType.transaction>[0] extends (tx: infer T) => unknown ? T : never;
 
 // Drizzle's transaction callback type is parametric — keep our signatures loose:
 type Tx = Parameters<Parameters<typeof DBType.transaction>[0]>[0];

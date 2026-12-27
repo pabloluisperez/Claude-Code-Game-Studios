@@ -16,7 +16,8 @@ export const clubRoutes = new Hono<AuthEnv>()
   .get('/:id', requireUser, zValidator('param', clubIdSchema), async (c) => {
     const { id } = c.req.valid('param');
     const club = await getClub(id);
-    if (!club) throw new HTTPException(404, { message: 'Club not found' });
+    // Same 404 for missing and not-yours: don't leak other managers' clubs.
+    if (!club || club.managerId !== c.get('user').id) throw new HTTPException(404, { message: 'Club not found' });
     return c.json(club);
   })
 

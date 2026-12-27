@@ -59,7 +59,7 @@ export const matchSessions = pgTable(
     playerClubSide: text('player_club_side').notNull(),
     playerClubId: uuid('player_club_id')
       .notNull()
-      .references(() => clubs.id),
+      .references(() => clubs.id, { onDelete: 'cascade' }),
     preMatchSnapshot: jsonb('pre_match_snapshot').notNull(),
 
     createdAt: timestamp('created_at', { withTimezone: true })

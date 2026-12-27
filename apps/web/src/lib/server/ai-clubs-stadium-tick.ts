@@ -18,7 +18,7 @@
  * to `defaultPromoteTier` in tier-evaluator.ts.
  */
 
-import { and, eq, ne, sql, db as dbClient, stadiumUpgradeItems, clubs } from '@smt/db';
+import { and, eq, sql, db as dbClient, stadiumUpgradeItems, clubs } from '@smt/db';
 
 const STADIUM_HALT_BALANCE_THRESHOLD = -500; // €K; matches GDD §3.1.7
 const STADIUM_TRACK_TO_COUNTER: Record<
@@ -31,11 +31,6 @@ const STADIUM_TRACK_TO_COUNTER: Record<
   training: 'training_facility_level',
   academy: 'youth_academy_level',
 };
-
-function installmentEurK(totalCost: number, durationWeeks: number): number {
-  if (durationWeeks <= 0) return totalCost;
-  return Math.round(totalCost / durationWeeks);
-}
 
 /**
  * Read the latest financial_balance for a club from its world_snapshot.
@@ -191,12 +186,14 @@ async function tickOneAIClub(clubId: string): Promise<void> {
  */
 export async function tickAIClubsStadiums(
   excludeClubId: string,
+  playthroughId: string,
 ): Promise<{ ticked: number }> {
-  // Fetch all distinct club_ids with an in_progress item, excluding the player.
+  // In-progress obras of THIS career's other clubs (never other careers').
   const result = await dbClient.execute(
-    sql`SELECT DISTINCT club_id
-        FROM stadium_upgrade_items
-        WHERE status = 'in_progress' AND club_id <> ${excludeClubId}`,
+    sql`SELECT DISTINCT i.club_id
+        FROM stadium_upgrade_items i JOIN clubs c ON c.id = i.club_id
+        WHERE i.status = 'in_progress' AND i.club_id <> ${excludeClubId}
+          AND c.playthrough_id = ${playthroughId}`,
   );
   const rows =
     (result as unknown as { rows?: Array<{ club_id: string }> }).rows

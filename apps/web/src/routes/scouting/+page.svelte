@@ -327,7 +327,7 @@
               <th><button type="button" class="hover:underline" onclick={() => toggleSort('tier')}>Info {sortIcon('tier')}</button></th>
               <th class="text-right">
                 <button type="button" class="hover:underline" onclick={() => toggleSort('ovr')}>OVR {sortIcon('ovr')}</button>
-                {' / '}
+                /
                 <button type="button" class="hover:underline" onclick={() => toggleSort('value')}>Valor {sortIcon('value')}</button>
               </th>
               <th></th>

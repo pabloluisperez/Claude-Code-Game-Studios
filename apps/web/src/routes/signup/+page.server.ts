@@ -18,7 +18,14 @@ export const actions: Actions = {
 
     const parsed = signupSchema.safeParse(raw);
     if (!parsed.success) {
-      return fail(400, { error: parsed.error.errors[0]?.message ?? 'Invalid input' });
+      const field = String(parsed.error.errors[0]?.path[0] ?? '');
+      if (parsed.error.errors[0]?.message === 'offensive') return fail(400, { error: 'Ese nombre de usuario no está permitido.' });
+      const msg: Record<string, string> = {
+        email: 'El correo no es válido.',
+        username: 'El nombre de usuario debe tener 3–32 caracteres (letras, números, _ o -).',
+        password: 'La contraseña debe tener al menos 8 caracteres.',
+      };
+      return fail(400, { error: msg[field] ?? 'Revisa los datos del formulario.' });
     }
 
     const res = await fetch('/api/auth/signup', {
@@ -29,9 +36,9 @@ export const actions: Actions = {
 
     if (!res.ok) {
       const body = (await res.json()) as { error?: string };
-      return fail(res.status, { error: body.error ?? 'Signup failed' });
+      return fail(res.status, { error: res.status === 409 ? 'Ese correo o nombre de usuario ya está en uso.' : (body.error ?? 'No se pudo crear la cuenta.') });
     }
 
-    redirect(302, '/');
+    redirect(302, '/game');
   }
 };

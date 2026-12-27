@@ -40,6 +40,29 @@ export function merchBatchCost(kind: MerchKind, qty: number): number {
 }
 
 /**
+ * Batch cost in k€ — the unit of the club balance (`financial_balance`).
+ * Rounded UP so even the smallest order costs something (never free).
+ */
+export function merchBatchCostEurK(kind: MerchKind, qty: number): number {
+  return Math.ceil(merchBatchCost(kind, qty) / 1000);
+}
+
+/**
+ * Why a merch order can't be placed, or null if it can. One order per kind at
+ * a time; the full batch cost (k€) is debited upfront so it must be covered.
+ */
+export function merchOrderBlocker(
+  kind: MerchKind,
+  qty: number,
+  balanceEurK: number,
+  qtyInProduction: number,
+): 'IN_PRODUCTION' | 'INSUFFICIENT_BALANCE' | null {
+  if (qtyInProduction > 0) return 'IN_PRODUCTION';
+  if (balanceEurK < merchBatchCostEurK(kind, qty)) return 'INSUFFICIENT_BALANCE';
+  return null;
+}
+
+/**
  * Manufacturing lead time in weeks — bigger orders take longer.
  * ceil(qty / 500), clamped to [1, 8]. So 500u→1wk, 2000u→4wk, 4000u+→8wk.
  */

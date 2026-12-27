@@ -8,8 +8,8 @@ test.describe('auth flow', () => {
     await page.fill('[name="username"]', `user${unique}`);
     await page.fill('[name="password"]', 'password123');
     await page.click('[type="submit"]');
-    await expect(page).toHaveURL('/');
-    await expect(page.locator('text=Continue Managing')).toBeVisible();
+    await expect(page).toHaveURL(/\/game/);
+    await expect(page.locator('text=Mis carreras')).toBeVisible();
   });
 
   test('shows error on invalid login', async ({ page }) => {

@@ -1,0 +1,26 @@
+# traefik (CT 125, /etc/traefik/conf.d/soccer.yaml): web + API on docker-lab.
+# /api/* → API (prefix stripped), /socket.io → API (websockets pass through).
+http:
+  routers:
+    router-soccer:
+      rule: "Host(`soccer.traefik.localdomain`)"
+      service: service-soccer
+      tls: {}
+    router-soccer-api:
+      rule: "Host(`soccer.traefik.localdomain`) && (PathPrefix(`/api`) || PathPrefix(`/socket.io`))"
+      service: service-soccer-api
+      middlewares: [soccer-strip-api]
+      tls: {}
+  middlewares:
+    soccer-strip-api:
+      stripPrefix:
+        prefixes: ['/api']
+  services:
+    service-soccer:
+      loadBalancer:
+        servers:
+          - url: "http://docker-lab.localdomain:3100"
+    service-soccer-api:
+      loadBalancer:
+        servers:
+          - url: "http://docker-lab.localdomain:3101"

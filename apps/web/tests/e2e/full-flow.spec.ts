@@ -16,15 +16,16 @@ const uniq = () => Math.random().toString(36).slice(2, 10);
 
 test.describe('Cascada FC — full MVP flow', () => {
   test('user can sign up, create a career, advance weeks, and see league progress', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('tsm-welcome-seen', '1'));
     const username = `playwright_${uniq()}`;
     const email = `${username}@e2e.test`;
     const password = 'TestPassword123!';
 
     // ── 1. Sign up ────────────────────────────────────────────────────
     await page.goto('/signup');
-    await page.getByLabel(/username/i).fill(username);
-    await page.getByLabel(/email/i).fill(email);
-    await page.getByLabel(/password/i).fill(password);
+    await page.getByLabel(/usuario|username/i).fill(username);
+    await page.getByLabel(/correo|email/i).fill(email);
+    await page.getByLabel(/contraseña|password/i).fill(password);
     await page.getByRole('button', { name: /sign up|crear/i }).click();
 
     // ── 2. Land on dashboard (or somewhere authenticated) ─────────────

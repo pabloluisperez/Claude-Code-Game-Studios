@@ -11,7 +11,7 @@
 import type { Actions, PageServerLoad } from './$types';
 import { fail, redirect } from '@sveltejs/kit';
 import { db, clubs, playthroughs, worldSnapshots, eq, and, desc } from '@smt/db';
-import { merchUnitCost, merchBatchCost, merchLeadTimeWeeks, type MerchKind } from '@smt/shared';
+import { merchUnitCost, merchBatchCostEurK, merchOrderBlocker, merchLeadTimeWeeks, type MerchKind } from '@smt/shared';
 
 const MERCH_KINDS: readonly MerchKind[] = ['scarf', 'cap', 'shirt'];
 const CONCESSIONS = ['food', 'soda', 'beer', 'water'] as const;
@@ -60,7 +60,7 @@ export const load: PageServerLoad = async ({ parent }) => {
     points: [50, 100, 250, 500, 1000, 2000, 3000, 5000].map((q) => ({
       qty: q,
       unitCost: merchUnitCost(kind, q),
-      total: merchBatchCost(kind, q),
+      totalEurK: merchBatchCostEurK(kind, q),
       weeks: merchLeadTimeWeeks(q),
     })),
   }));
@@ -82,17 +82,33 @@ export const actions: Actions = {
 
     const c = COLS[kind];
 
+    // Row locks (club + latest snapshot) serialize concurrent orders so the
+    // in-production check and the balance debit can't race (double charge /
+    // lost update on the worldState JSON).
     const result = await db.transaction(async (tx) => {
       const [cur] = await tx
-        .select({ mfgQty: clubs[c.mfgQty], stock: clubs[c.stock] })
+        .select({ mfgQty: clubs[c.mfgQty] })
         .from(clubs)
         .where(eq(clubs.id, active.clubId))
-        .limit(1);
-      if ((cur?.mfgQty ?? 0) > 0) {
-        return { error: 'Ya hay un pedido en fabricación para este producto.' };
+        .for('update');
+      const [snap] = await tx
+        .select({ week: worldSnapshots.week, worldState: worldSnapshots.worldState })
+        .from(worldSnapshots)
+        .where(eq(worldSnapshots.playthroughId, active.id))
+        .orderBy(desc(worldSnapshots.week))
+        .limit(1)
+        .for('update');
+      if (!cur || !snap) return { error: 'No hay carrera activa.' };
+
+      const ws = { ...(snap.worldState as Record<string, number>) };
+      const balance = Number(ws['financial_balance'] ?? 0);
+      const cost = merchBatchCostEurK(kind, qty); // k€, same unit as financial_balance
+      const blocker = merchOrderBlocker(kind, qty, balance, cur.mfgQty ?? 0);
+      if (blocker === 'IN_PRODUCTION') return { error: 'Ya hay un pedido en fabricación para este producto.' };
+      if (blocker === 'INSUFFICIENT_BALANCE') {
+        return { error: `Saldo insuficiente: el pedido cuesta ${cost} k€ y tienes ${Math.floor(balance)} k€.` };
       }
       const unitCost = Math.round(merchUnitCost(kind, qty));
-      const cost = merchBatchCost(kind, qty);
       const weeks = merchLeadTimeWeeks(qty);
 
       await tx
@@ -106,20 +122,11 @@ export const actions: Actions = {
         .where(eq(clubs.id, active.clubId));
 
       // Debit cost upfront (commitment, like stadium obras).
-      const [snap] = await tx
-        .select({ week: worldSnapshots.week, worldState: worldSnapshots.worldState })
-        .from(worldSnapshots)
-        .where(eq(worldSnapshots.playthroughId, active.id))
-        .orderBy(desc(worldSnapshots.week))
-        .limit(1);
-      if (snap) {
-        const ws = { ...(snap.worldState as Record<string, number>) };
-        ws['financial_balance'] = (ws['financial_balance'] ?? 0) - cost;
-        await tx
-          .update(worldSnapshots)
-          .set({ worldState: ws })
-          .where(and(eq(worldSnapshots.playthroughId, active.id), eq(worldSnapshots.week, snap.week)));
-      }
+      ws['financial_balance'] = balance - cost;
+      await tx
+        .update(worldSnapshots)
+        .set({ worldState: ws })
+        .where(and(eq(worldSnapshots.playthroughId, active.id), eq(worldSnapshots.week, snap.week)));
       return { ok: true, qty, cost, weeks };
     });
 

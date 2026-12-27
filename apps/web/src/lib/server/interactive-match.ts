@@ -74,8 +74,16 @@ function toPlayerStats(p: DbPlayer): PlayerStats {
   }
 }
 
-/** Build an 11+bench Lineup from a club's roster, honoring a manual XI if set. */
-function buildLineup(roster: DbPlayer[], manualXiIds: string[] | null, formation: FormationPreset): Lineup {
+/**
+ * Pick the starting XI from a roster: the manual XI if complete, otherwise
+ * 1 GK + DEF/MID/FWD per formation by skill. Shared with the arcade match.
+ */
+export function selectStarters<P extends { id: string; position: string; skill: number }>(
+  roster: P[],
+  manualXiIds: string[] | null,
+  formation: FormationPreset,
+): P[] {
+  type DbPlayer = P;
   const byId = new Map(roster.map((p) => [p.id, p]));
   let starters: DbPlayer[];
   if (manualXiIds && manualXiIds.length >= 11) {
@@ -108,12 +116,18 @@ function buildLineup(roster: DbPlayer[], manualXiIds: string[] | null, formation
     // Fill any shortfall (e.g. missing positions) with best available.
     take(() => true, 11 - starters.length);
   }
+  return starters;
+}
+
+/** Build an 11+bench Lineup from a club's roster, honoring a manual XI if set. */
+function buildLineup(roster: DbPlayer[], manualXiIds: string[] | null, formation: FormationPreset): Lineup {
+  const starters = selectStarters(roster, manualXiIds, formation);
   const starterIds = new Set(starters.map((p) => p.id));
   const bench = roster.filter((p) => !starterIds.has(p.id)).sort((a, b) => b.skill - a.skill).slice(0, 7);
   return [...starters, ...bench].map((p, slotIndex) => ({ player: toPlayerStats(p), slotIndex }));
 }
 
-function resolveFormation(v: string | null | undefined): FormationPreset {
+export function resolveFormation(v: string | null | undefined): FormationPreset {
   return v === '4-3-3' || v === '3-5-2' || v === '5-3-2' ? v : '4-4-2';
 }
 function resolveInstruction(v: string | null | undefined): TeamInstruction | null {
@@ -384,7 +398,11 @@ export async function startInteractiveMatch(args: {
     .where(and(eq(matchSessions.fixtureId, fixtureId)))
     .orderBy(desc(matchSessions.createdAt))
     .limit(1);
-  if (existing && existing.state !== 'completed' && existing.state !== 'failed' && existing.state !== 'archived') {
+  if (existing && existing.state === 'arcade') {
+    // An unfinished arcade attempt yields to the manager flow (ADR-034: an
+    // abandoned arcade match is simulated, never replayed).
+    await db.update(matchSessions).set({ state: 'failed', updatedAt: new Date() }).where(eq(matchSessions.id, existing.id));
+  } else if (existing && existing.state !== 'completed' && existing.state !== 'failed' && existing.state !== 'archived') {
     const snap = rowToSnapshot(existing);
     return {
       sessionId: existing.id,

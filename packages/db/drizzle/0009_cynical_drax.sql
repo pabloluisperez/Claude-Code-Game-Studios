@@ -1,1 +1,0 @@
-ALTER TABLE "players" ADD COLUMN "traits" jsonb DEFAULT '[]'::jsonb NOT NULL;

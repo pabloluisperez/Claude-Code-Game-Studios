@@ -4,7 +4,11 @@
  * Pablo 2026-05-26 (Fase 2 of Spanish pyramid):
  *
  * Each season-end:
+ *   0. Remaining fixtures of the career (tiers ending later than the user's)
+ *      are played out so every table is final.
  *   1. All 27 divisions' active seasons are marked completed.
+ *   Every club query is scoped to THIS career (inPlaythroughClubs) — clubs
+ *   have no playthrough_id and each career owns its own ~500-club pyramid.
  *   2. Per-tier flow rules apply (direct promotions/relegations only):
  *        T1 ↓ T2: bottom 3 of Primera
  *        T2 ↑ T1: top 3 of Segunda
@@ -43,9 +47,8 @@ import {
   desc,
   sql,
   inArray,
-  asc,
   lte,
-  type Db,
+  inPlaythroughClubs,
 } from '@smt/db';
 import {
   generateDoubleRoundRobin,
@@ -56,6 +59,7 @@ import {
   renderNarrative,
   promotionRelegationTemplates,
 } from '@smt/shared';
+import { playRemainingFixtures } from './match-day-runner';
 
 const PRESEASON_WEEKS = 5;
 
@@ -73,8 +77,6 @@ const TIER_FLOWS: Readonly<Record<number, TierFlow>> = Object.freeze({
   4: { up: 10, down: 25, groupCount: 5,  clubsPerGroup: 18 },
   5: { up: 25, down: 0,  groupCount: 18, clubsPerGroup: 18 },
 });
-
-type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
 export interface RolloverResult {
   rolledOver: boolean;
@@ -146,6 +148,16 @@ export async function checkAndRolloverSeason(args: {
     if (currentWeek <= activeSeason.endWeek) {
       return { rolledOver: false };
     }
+
+    // Tiers end at different weeks (38 / 42 / 46 matchdays) but the whole
+    // career rolls over together when the USER's season ends. Play out every
+    // remaining fixture of this career first so each table is final before
+    // promotion/relegation is computed (strength-based for other divisions).
+    const [{ maxEnd } = { maxEnd: activeSeason.endWeek }] = await tx
+      .select({ maxEnd: sql<number>`MAX(${seasons.endWeek})::int` })
+      .from(seasons)
+      .where(and(eq(seasons.leagueId, league.id), eq(seasons.status, 'active')));
+    await playRemainingFixtures(tx, { playthroughId, upToWeek: maxEnd ?? activeSeason.endWeek });
 
     // ── Mark ALL active seasons for this league as completed ────────────
     await tx
@@ -240,14 +252,14 @@ export async function checkAndRolloverSeason(args: {
         await tx
           .update(clubs)
           .set({ groupIndex: 0 })
-          .where(eq(clubs.tier, tier));
+          .where(and(eq(clubs.tier, tier), inPlaythroughClubs(clubs.id, playthroughId)));
         continue;
       }
 
       const tierClubs = await tx
         .select({ id: clubs.id, strengthRating: clubs.strengthRating })
         .from(clubs)
-        .where(eq(clubs.tier, tier))
+        .where(and(eq(clubs.tier, tier), inPlaythroughClubs(clubs.id, playthroughId)))
         .orderBy(desc(clubs.strengthRating));
 
       // Serpentine: g0, g1, .., gN-1, gN-1, gN-2, .., g0, g0, g1, ...
@@ -278,7 +290,13 @@ export async function checkAndRolloverSeason(args: {
         const groupClubs = await tx
           .select({ id: clubs.id, strengthRating: clubs.strengthRating })
           .from(clubs)
-          .where(and(eq(clubs.tier, userNow.tier), eq(clubs.groupIndex, userNow.groupIndex)));
+          .where(
+            and(
+              eq(clubs.tier, userNow.tier),
+              eq(clubs.groupIndex, userNow.groupIndex),
+              inPlaythroughClubs(clubs.id, playthroughId),
+            ),
+          );
         for (const gc of groupClubs) {
           if (gc.id === userPt.clubId) continue;
           const [{ n = 0 } = { n: 0 }] = await tx
@@ -338,7 +356,13 @@ export async function checkAndRolloverSeason(args: {
       const groupClubs = await tx
         .select({ id: clubs.id })
         .from(clubs)
-        .where(and(eq(clubs.tier, div.tier), eq(clubs.groupIndex, div.groupIndex)));
+        .where(
+          and(
+            eq(clubs.tier, div.tier),
+            eq(clubs.groupIndex, div.groupIndex),
+            inPlaythroughClubs(clubs.id, playthroughId),
+          ),
+        );
 
       if (groupClubs.length < 2) continue;
 

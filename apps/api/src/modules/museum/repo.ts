@@ -10,7 +10,7 @@
  * Story 23-1 docs note this; v1.2+ stories will wire those sources.
  */
 
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, or } from 'drizzle-orm';
 import {
   db as dbClient,
   clubs,
@@ -72,7 +72,7 @@ export async function getBanners(clubId: string): Promise<BannerEntry[]> {
   const rows = await dbClient
     .select()
     .from(fixtures)
-    .where(eq(fixtures.status, 'played'));
+    .where(and(eq(fixtures.status, 'played'), or(eq(fixtures.homeClubId, clubId), eq(fixtures.awayClubId, clubId))));
 
   const banners: BannerEntry[] = [];
   for (const f of rows) {

@@ -1,20 +1,15 @@
 import { serve } from '@hono/node-server';
 import { Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
 import { cors } from 'hono/cors';
 import { logger as pinoLogger } from './lib/logger.js';
 import { captureException, initObservability } from './lib/observability.js';
 import { env } from './env.js';
 import { authRoutes } from './auth/routes.js';
 import { clubRoutes } from './modules/clubs/routes.js';
-import { createEconomyRoutes } from './modules/economy/routes.js';
-import { createEventRoutes } from './modules/event-system/routes.js';
-import { createMatchRoutes } from './modules/match/routes.js';
-import { createManagerRpgRoutes } from './modules/manager-rpg/routes.js';
-import { createStaffRoutes } from './modules/staff/routes.js';
-import { createTVRightsRoutes } from './modules/tv-rights/routes.js';
 import { createMeRoutes } from './modules/me/routes.js';
 import { createSocketServer } from './socket/index.js';
-import { registerScheduledJobs, matchQueue } from './jobs/queues.js';
+import { registerScheduledJobs } from './jobs/queues.js';
 import { loadCatalog as loadStadiumCatalog } from './modules/stadium-upgrades/catalog.js';
 import { createStadiumUpgradesRoutes } from './modules/stadium-upgrades/routes.js';
 import { createMuseumRoutes } from './modules/museum/routes.js';
@@ -23,28 +18,26 @@ import { createScoutingMarketRoutes } from './modules/scouting-market/routes.js'
 const app = new Hono()
   .use(
     cors({
-      origin: 'http://localhost:5173',
+      origin: (process.env['CORS_ORIGIN'] ?? 'http://localhost:5173').split(','),
       credentials: true
     })
   )
   // Story 14-7: unhandled errors propagate to Sentry via the wrapper. Hono's
   // .onError fires for HTTPException + uncaught throws inside handlers.
   .onError((err, c) => {
+    // HTTPException (401/403/404…) is an expected response, not a crash. Its
+    // `name` is 'Error', so the old name check turned every 401 into a 500.
+    if (err instanceof HTTPException) return err.getResponse();
     captureException(err, {
       path: c.req.path,
       method: c.req.method,
     });
-    if (err.name === 'HTTPException') throw err;
     return c.json({ error: 'Internal server error' }, 500);
   })
+  // economy/events/matches/manager-rpg/staff/tv HTTP routes were removed: unauthenticated,
+  // unused by the web (it calls the services directly server-side).
   .route('/auth', authRoutes)
   .route('/clubs', clubRoutes)
-  .route('/economy', createEconomyRoutes())
-  .route('/events', createEventRoutes())
-  .route('/matches', createMatchRoutes({ matchQueue }))
-  .route('/manager-rpg', createManagerRpgRoutes())
-  .route('/staff', createStaffRoutes())
-  .route('/tv', createTVRightsRoutes())
   .route('/me', createMeRoutes())
   .route('/stadium', createStadiumUpgradesRoutes())
   .route('/museum', createMuseumRoutes())

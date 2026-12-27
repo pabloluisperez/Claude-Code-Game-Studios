@@ -7,6 +7,7 @@ import { signupSchema, loginSchema } from '@smt/shared/schemas/auth';
 import { hashPassword, verifyPassword } from './password.js';
 import { generateSessionToken, createSession, invalidateSession } from './session.js';
 import { requireUser } from './middleware.js';
+import { RATE_LIMITS, checkLimit, clientKey, isLimited } from '../lib/rate-limit.js';
 import type { AuthEnv } from './middleware.js';
 
 const COOKIE_OPTIONS = {
@@ -21,18 +22,16 @@ export const authRoutes = new Hono<AuthEnv>()
   .post('/signup', zValidator('json', signupSchema), async (c) => {
     const { email, username, password } = c.req.valid('json');
 
-    const existing = await db.query.users.findFirst({
-      where: eq(users.email, email)
-    });
-    if (existing) return c.json({ error: 'Email already registered' }, 409);
-
     const passwordHash = await hashPassword(password);
+    // Unique email/username clash → no row. One generic 409 for both so signup
+    // can't be used to enumerate registered emails.
     const [user] = await db
       .insert(users)
       .values({ email, username, passwordHash })
+      .onConflictDoNothing()
       .returning({ id: users.id, email: users.email, username: users.username });
 
-    if (!user) return c.json({ error: 'Failed to create account' }, 500);
+    if (!user) return c.json({ error: 'Usuario o email ya en uso' }, 409);
 
     const token = generateSessionToken();
     await createSession(token, user.id);
@@ -44,11 +43,24 @@ export const authRoutes = new Hono<AuthEnv>()
   .post('/login', zValidator('json', loginSchema), async (c) => {
     const { email, password } = c.req.valid('json');
 
+    // ponytail: in-memory, per-process — N API replicas = N× the limit; move the
+    // buckets to Redis if the API is ever scaled out. Behind the web proxy every
+    // login shares the web server's address, so this is effectively per email.
+    const limitKey = `loginFail:${clientKey(c)}:${email.toLowerCase()}`;
+    if (isLimited(limitKey, RATE_LIMITS.loginFail)) {
+      return c.json({ error: 'Demasiados intentos. Prueba más tarde.' }, 429);
+    }
+    const fail = () => {
+      checkLimit(limitKey, RATE_LIMITS.loginFail);
+      return c.json({ error: 'Invalid credentials' }, 401);
+    };
+
     const user = await db.query.users.findFirst({ where: eq(users.email, email) });
-    if (!user) return c.json({ error: 'Invalid credentials' }, 401);
+    // Launch bots (ADR-037) have no usable password and can never log in.
+    if (!user || user.isBot) return fail();
 
     const valid = await verifyPassword(user.passwordHash, password);
-    if (!valid) return c.json({ error: 'Invalid credentials' }, 401);
+    if (!valid) return fail();
 
     const token = generateSessionToken();
     await createSession(token, user.id);

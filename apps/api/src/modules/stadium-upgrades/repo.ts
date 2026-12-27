@@ -85,6 +85,6 @@ export async function decrementWeeksRemaining(tx: Tx, id: string): Promise<numbe
     .set({ weeksRemaining: sql`${stadiumUpgradeItems.weeksRemaining} - 1` })
     .where(eq(stadiumUpgradeItems.id, id))
     .returning({ weeksRemaining: stadiumUpgradeItems.weeksRemaining });
-  if (!row?.weeksRemaining === undefined) throw new Error('decrementWeeksRemaining failed: no row returned');
-  return row?.weeksRemaining ?? 0;
+  if (!row) throw new Error('decrementWeeksRemaining failed: no row returned');
+  return row.weeksRemaining ?? 0;
 }

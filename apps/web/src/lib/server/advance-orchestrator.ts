@@ -53,6 +53,8 @@ import {
   or,
   desc,
   sql,
+  asc,
+  inPlaythroughClubs,
   tvContracts,
 } from '@smt/db';
 import {
@@ -490,7 +492,7 @@ export async function runAdvanceTickFull(
   // have no player-visible cashflow breakdown. Errors are swallowed inside
   // tickAIClubsStadiums; this try/catch is a belt-and-suspenders guard.
   try {
-    await tickAIClubsStadiums(active.clubId);
+    await tickAIClubsStadiums(active.clubId, active.id);
   } catch {
     // AI clubs stadium tick must never block the advance pipeline.
   }
@@ -1067,11 +1069,12 @@ export async function runAdvanceTickFull(
       );
 
     if (listed.length > 0) {
-      // Pool of potential buyers: any club other than the user's.
+      // Pool of potential buyers: any club of THIS career other than the user's.
       const buyers = await db
         .select({ id: clubs.id, name: clubs.name, division: clubs.division })
         .from(clubs)
-        .where(ne(clubs.id, active.clubId));
+        .where(and(ne(clubs.id, active.clubId), inPlaythroughClubs(clubs.id, active.id)))
+        .orderBy(asc(clubs.id));
 
       // Scouting director / head coach for inbox notification.
       const [notifier] = await db

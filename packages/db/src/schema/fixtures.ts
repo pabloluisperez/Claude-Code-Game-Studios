@@ -11,6 +11,7 @@
  */
 
 import {
+  index,
   integer,
   jsonb,
   pgTable,
@@ -34,10 +35,10 @@ export const fixtures = pgTable(
       .references(() => divisions.id, { onDelete: 'cascade' }),
     homeClubId: uuid('home_club_id')
       .notNull()
-      .references(() => clubs.id),
+      .references(() => clubs.id, { onDelete: 'cascade' }),
     awayClubId: uuid('away_club_id')
       .notNull()
-      .references(() => clubs.id),
+      .references(() => clubs.id, { onDelete: 'cascade' }),
     week: integer('week').notNull(),
     matchday: integer('matchday').notNull(),
     status: text('status').notNull().default('scheduled'), // 'scheduled' | 'played'
@@ -55,6 +56,9 @@ export const fixtures = pgTable(
       t.week,
       t.homeClubId,
     ),
+    // FK indexes: per-club fixture lookups + cheap club deletes.
+    byHomeClub: index('fixtures_by_home_club').on(t.homeClubId),
+    byAwayClub: index('fixtures_by_away_club').on(t.awayClubId),
   }),
 );
 

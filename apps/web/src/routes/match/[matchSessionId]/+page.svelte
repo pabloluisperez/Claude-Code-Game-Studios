@@ -10,6 +10,7 @@
   Control Manifest: 2026-05-19
 -->
 <script lang="ts">
+  import MatchModeChoice from '$lib/components/match-mode-choice.svelte';
   import type { PageData } from './$types';
   import { onDestroy, onMount } from 'svelte';
   import { flip } from 'svelte/animate';
@@ -20,7 +21,6 @@
 
   let { data }: { data: PageData } = $props();
 
-  const autoplay = $derived($page.url.searchParams.get('autoplay') === '1');
   const skipToEnd = $derived($page.url.searchParams.get('skipToEnd') === '1');
   const returnTo = $derived($page.url.searchParams.get('return'));
   let finalWhistle = $state(false);
@@ -405,7 +405,8 @@
       seenInSession = sessionStorage.getItem(SEEN_KEY) === '1';
     }
 
-    if (skipToEnd) {
+    if (skipToEnd || $page.url.searchParams.get('arcade') === '1') {
+      // (arcade=1: the user just PLAYED this match — nothing to hide.)
       // Bug M3 fix (playtest 2026-05-21 Pablo): previously `skipToEnd`
       // only applied to PAST matches (`!isToday`). For today's match it
       // was ignored, leaving the page in idle state with no events shown.
@@ -494,7 +495,19 @@
     <span class="opacity-60 text-sm">· Semana {data.fixture.week}</span>
   </header>
 
-  {#if data.interactive}
+  {#if data.notYet}
+    <section class="card bg-base-200 shadow border-2 border-base-300" data-testid="match-not-yet">
+      <div class="card-body gap-2 text-center">
+        <div class="text-xs uppercase tracking-wider opacity-70">🔒 Jornada {data.notYet.matchday} · {data.notYet.date}</div>
+        <h2 class="text-2xl font-bold">{data.fixture.homeName} <span class="opacity-50">vs</span> {data.fixture.awayName}</h2>
+        <p class="opacity-80">Este partido todavía no ha llegado. Avanza el calendario desde el panel hasta su semana para jugarlo.</p>
+        <div><a class="btn btn-primary" href="/dashboard">Volver al panel</a></div>
+      </div>
+    </section>
+  {:else if data.modeChoice}
+    <!-- ADR-034: choose how to play the user's fixture. -->
+    <MatchModeChoice fixtureId={data.fixture.id} homeName={data.fixture.homeName} awayName={data.fixture.awayName} arcadeStatus={data.modeChoice.arcadeStatus} />
+  {:else if data.interactive}
     <!-- ADR-033 Phase 4: interactive pause — make decisions before resuming. -->
     {@const iv = data.interactive}
     <section class="card bg-base-200 shadow-lg border-2 border-warning">
@@ -747,6 +760,28 @@
 
   <!-- Match recap (newspaper-style) — hidden while replay is in progress
        AND hidden if the result hasn't been "seen" yet (today's match). -->
+  {#if data.viewer && data.fixture.status === 'played' && !resultHidden && !isReplaying}
+    <!-- ADR-034: 2D viewer — full replay of arcade matches, goal clips otherwise. -->
+    <section class="card bg-base-100 shadow border border-base-300">
+      <div class="card-body py-3 flex-row items-center justify-between flex-wrap gap-2">
+        <div>
+          <div class="font-bold">🎬 Visionado 2D</div>
+          <div class="text-xs opacity-60">
+            {data.viewer.hasReplay ? 'Repetición completa del partido que jugaste.' : `Las jugadas de ${data.viewer.goals} gol${data.viewer.goals === 1 ? '' : 'es'} en el campo 2D.`}
+          </div>
+        </div>
+        <div class="flex gap-2">
+          {#if data.viewer.hasReplay}
+            <a class="btn btn-sm btn-primary" href="/match/{data.fixture.id}/watch">▶ Ver repetición</a>
+          {/if}
+          {#if data.viewer.goals > 0}
+            <a class="btn btn-sm {data.viewer.hasReplay ? 'btn-ghost' : 'btn-primary'}" href="/match/{data.fixture.id}/watch?goals=1">⚽ Ver goles</a>
+          {/if}
+        </div>
+      </div>
+    </section>
+  {/if}
+
   {#if recap && !resultHidden && (!isReplaying || finalWhistle)}
     <section class="card bg-base-100 shadow border-2 border-base-300">
       <div class="card-body py-4">

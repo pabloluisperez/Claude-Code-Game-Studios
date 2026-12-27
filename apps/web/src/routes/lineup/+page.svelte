@@ -284,6 +284,7 @@
                             class="checkbox checkbox-sm {suspended ? 'checkbox-error' : !avail ? 'checkbox-warning' : 'checkbox-success'}"
                             bind:group={selectedArray}
                             value={p.id}
+                            aria-label="Titular: {p.firstName} {p.lastName}"
                             disabled={(suspended && !checked) || (!checked && selectedCount >= 11)}
                             title={
                               suspended ? 'Sancionado — no puede jugar' :

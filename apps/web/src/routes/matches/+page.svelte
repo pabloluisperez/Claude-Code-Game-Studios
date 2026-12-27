@@ -6,7 +6,6 @@
 <script lang="ts">
   import type { PageData } from './$types';
   import { onMount } from 'svelte';
-  import ClubShield from '$lib/components/club-shield.svelte';
   let { data }: { data: PageData } = $props();
 
   let seenFixtures = $state<Set<string>>(new Set());

@@ -1,0 +1,1 @@
+ALTER TABLE "playthroughs" ADD COLUMN "community_seen_at" timestamp with time zone;

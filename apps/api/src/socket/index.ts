@@ -11,6 +11,7 @@ import { validateSessionToken } from '../auth/session.js';
 import { logger } from '../lib/logger.js';
 import { defaultNamespace } from './namespaces/default.js';
 import { matchNamespace } from './namespaces/match.js';
+import { liveNamespace } from './namespaces/live.js';
 
 /**
  * Accepts the union returned by @hono/node-server's `serve()` (Server | Http2Server).
@@ -22,7 +23,8 @@ export function createSocketServer(httpServer: HttpServer | Http2Server) {
   const io = new Server<ClientToServerEvents, ServerToClientEvents, InterServerEvents, SocketData>(
     httpServer,
     {
-      cors: { origin: 'http://localhost:5173', credentials: true }
+      // Behind traefik the browser is same-origin; CORS_ORIGIN (comma list) only matters cross-origin.
+      cors: { origin: (process.env['CORS_ORIGIN'] ?? 'http://localhost:5173').split(','), credentials: true }
     }
   );
 
@@ -42,5 +44,6 @@ export function createSocketServer(httpServer: HttpServer | Http2Server) {
 
   defaultNamespace(io);
   matchNamespace(io);
+  liveNamespace(io as unknown as Server);
   return io;
 }

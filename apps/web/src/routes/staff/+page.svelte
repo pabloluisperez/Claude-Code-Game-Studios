@@ -84,7 +84,6 @@
       'Trabaja con la plantilla en la pizarra y en el vestuario. Detecta tensiones internas y propone ajustes tácticos.',
   };
 
-  type RoleInfo = Extract<PageData, { hasPlaythrough: true }>['roles'][number];
   type StaffRow = Extract<PageData, { hasPlaythrough: true }>['activeStaff'][number];
 
   function staffForRole(role: string): StaffRow | undefined {
@@ -237,7 +236,7 @@
                         () => hireForms[`${r.role}:${tier}`]?.requestSubmit(),
                       )}
                   >
-                    Nivel {tier} · {data.wagesByTier[tier as 1 | 2 | 3]}€
+                    Nivel {tier} · {formatEurK(data.wagesByTier[tier as 1 | 2 | 3])}/sem
                   </button>
                 </form>
               {/each}

@@ -28,14 +28,16 @@ import {
 import { playSingleFixture } from '$lib/server/match-day-runner';
 import { emitUserMatchResultEffects } from '$lib/server/user-match-result';
 import { checkLimit, RATE_LIMITS } from '$lib/server/rate-limit';
+import { onboardingSteps } from '$lib/server/onboarding';
+import { arcadeSessionStatus } from '$lib/server/arcade-match';
 
 export const load: PageServerLoad = async ({ parent, url }) => {
   const { user, activePlaythrough } = await parent();
   if (!user) throw redirect(303, '/login');
 
-  if (!activePlaythrough) {
-    return { hasPlaythrough: false } as const;
-  }
+  // No career yet → the career selector/creator; otherwise the dashboard of the
+  // most recently played career (the layout's activePlaythrough).
+  if (!activePlaythrough) throw redirect(303, '/game');
 
   const [latestSnapshot] = await db
     .select({ week: worldSnapshots.week, worldState: worldSnapshots.worldState })
@@ -46,16 +48,11 @@ export const load: PageServerLoad = async ({ parent, url }) => {
 
   // Pablo 2026-05-26: real fitness from players (not the stuck cascade node).
   // Compute squad avg + starters avg (top 11 by skill as a proxy for the XI).
-  const { players: playersTable, clubs: clubsTable } = await import('@smt/db');
+  const { players: playersTable } = await import('@smt/db');
   const rosterFitness = await db
     .select({ fitness: playersTable.fitness, skill: playersTable.skill })
     .from(playersTable)
     .where(eq(playersTable.clubId, activePlaythrough.clubId));
-  const [clubLineup] = await db
-    .select({ ids: clubsTable.startingLineupPlayerIds })
-    .from(clubsTable)
-    .where(eq(clubsTable.id, activePlaythrough.clubId))
-    .limit(1);
   const squadCount = rosterFitness.length;
   const squadFitnessAvg =
     squadCount > 0 ? Math.round(rosterFitness.reduce((s, p) => s + p.fitness, 0) / squadCount) : 0;
@@ -247,6 +244,11 @@ export const load: PageServerLoad = async ({ parent, url }) => {
 
   return {
     hasPlaythrough: true as const,
+    todayArcadeStatus: await (async () => {
+      const f = nextFixtures.find((nf) => nf.week === week);
+      return f ? arcadeSessionStatus(f.id) : ('none' as const);
+    })(),
+    onboarding: await onboardingSteps(user.id, activePlaythrough.id, activePlaythrough.clubId),
     worldState: (latestSnapshot?.worldState ?? null) as Record<string, number> | null,
     squadFitnessAvg,
     startersFitnessAvg,
@@ -373,37 +375,47 @@ export const actions: Actions = {
     // runMatchDay so it can be played interactively at /match. If the player
     // advances WITHOUT playing it, resolve it one-shot now (skip) so it doesn't
     // linger, then run the result hooks (press/afición) for it.
-    const [pendingUserFx] = await db
-      .select({ id: fixtures.id })
-      .from(fixtures)
-      .where(
-        and(
-          eq(fixtures.week, ctx.playthrough.currentWeek),
-          eq(fixtures.status, 'scheduled'),
-          or(
-            eq(fixtures.homeClubId, ctx.playthrough.clubId),
-            eq(fixtures.awayClubId, ctx.playthrough.clubId),
+    let result: Awaited<ReturnType<typeof advanceDays>>;
+    try {
+      const [pendingUserFx] = await db
+        .select({ id: fixtures.id })
+        .from(fixtures)
+        .where(
+          and(
+            eq(fixtures.week, ctx.playthrough.currentWeek),
+            eq(fixtures.status, 'scheduled'),
+            or(
+              eq(fixtures.homeClubId, ctx.playthrough.clubId),
+              eq(fixtures.awayClubId, ctx.playthrough.clubId),
+            ),
           ),
-        ),
-      )
-      .limit(1);
-    if (pendingUserFx) {
-      await playSingleFixture({ playthroughId: ctx.playthrough.id, fixtureId: pendingUserFx.id });
-      await emitUserMatchResultEffects({
-        playthroughId: ctx.playthrough.id,
-        clubId: ctx.playthrough.clubId,
-        week: ctx.playthrough.currentWeek,
-      });
+        )
+        .limit(1);
+      if (pendingUserFx) {
+        await playSingleFixture({ playthroughId: ctx.playthrough.id, fixtureId: pendingUserFx.id });
+        await emitUserMatchResultEffects({
+          playthroughId: ctx.playthrough.id,
+          clubId: ctx.playthrough.clubId,
+          week: ctx.playthrough.currentWeek,
+        });
+      }
+
+      // Compute days remaining until the next week boundary. If the player
+      // is mid-week (resumed after a STOP event), this is < 7. If they're
+      // at a clean boundary, it's 7.
+      const cursorDay =
+        ctx.playthrough.currentDayOfSeason ?? ctx.playthrough.currentWeek * 7;
+      const daysToAdvance = daysUntilNextBoundary(cursorDay);
+
+      result = await advanceDays({ ctx, daysToAdvance, redirectMode });
+    } catch (err) {
+      // A concurrent advance (double click / two tabs) loses the race on a
+      // unique constraint (snapshot/week rows) — answer kindly, not with a 500.
+      if (isUniqueViolation(err)) {
+        return fail(409, { error: 'La semana ya se está avanzando en otra petición. Recarga la página en unos segundos.' });
+      }
+      throw err;
     }
-
-    // Compute days remaining until the next week boundary. If the player
-    // is mid-week (resumed after a STOP event), this is < 7. If they're
-    // at a clean boundary, it's 7.
-    const cursorDay =
-      ctx.playthrough.currentDayOfSeason ?? ctx.playthrough.currentWeek * 7;
-    const daysToAdvance = daysUntilNextBoundary(cursorDay);
-
-    const result = await advanceDays({ ctx, daysToAdvance, redirectMode });
 
     switch (result.next.type) {
       case 'stop-event':
@@ -427,3 +439,9 @@ export const actions: Actions = {
     }
   },
 };
+
+/** Postgres unique_violation (23505), raw or wrapped by Drizzle as `cause`. */
+function isUniqueViolation(err: unknown): boolean {
+  const e = err as { code?: string; cause?: { code?: string } } | null;
+  return e?.code === '23505' || e?.cause?.code === '23505';
+}

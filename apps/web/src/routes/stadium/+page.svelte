@@ -41,11 +41,6 @@
     return `/sprites/city-hd/stadium-v${clamped}.png`;
   }
 
-  function formatEur(amount: number): string {
-    if (amount >= 1_000_000) return `${(amount / 1_000_000).toFixed(1)} M€`;
-    if (amount >= 1_000) return `${Math.round(amount / 1_000)} k€`;
-    return `${amount} €`;
-  }
 
   // Estimated cost lookup (server should ideally provide; for v1.1 we hard-code
   // the same formula as F4 with no modifiers for display only — the actual
@@ -89,6 +84,14 @@
       activeTrack = trackKeys[0]!;
     }
   });
+
+  const BUY_ERRORS: Record<string, string> = {
+    INSUFFICIENT_BALANCE: 'no tienes saldo suficiente para el primer pago de esta obra.',
+    SLOT_OCCUPIED: 'ya hay otra obra en curso en el estadio; espera a que termine.',
+    INVALID_PREREQ: 'antes tienes que completar la mejora anterior.',
+    ITEM_NOT_FOUND: 'esa mejora ya no está disponible.',
+    unauthorized: 'tu sesión ha caducado, vuelve a iniciar sesión.',
+  };
 
   // Form-action error post-processing.
   $effect(() => {
@@ -230,7 +233,7 @@
     {/if}
     {#if form?.action === 'buy' && form.error && form.error !== 'CRITICAL_BALANCE_WARNING'}
       <div class="alert alert-error mb-4">
-        ❌ No se pudo iniciar la obra: <span class="font-mono">{String(form.error)}</span>
+        ❌ No se pudo iniciar la obra: {BUY_ERRORS[String(form.error)] ?? 'error inesperado, inténtalo de nuevo.'}
       </div>
     {/if}
 

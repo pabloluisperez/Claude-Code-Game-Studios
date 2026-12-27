@@ -115,7 +115,7 @@
   {/if}
 
   <div class="flex-1">
-    <a href="/dashboard" class="btn btn-ghost text-xl font-bold">Total Soccer Manager</a>
+    <a href="/dashboard" class="btn btn-ghost text-xl font-bold"><span class="hidden sm:inline">Total Soccer Manager</span><span class="sm:hidden">TS<span class="text-amber-400">M</span></span></a>
   </div>
 
   <div class="flex-none gap-4 items-center">

@@ -24,7 +24,6 @@ import {
 
 const querySchema = z.object({
   clubId: z.string().uuid(),
-  currentWeek: z.coerce.number().int().nonnegative().optional(),
 });
 const scoutSchema = z.object({
   clubId: z.string().uuid(),
@@ -37,7 +36,8 @@ const offerSchema = z.object({
   feeEurK: z.number().int().min(0),
   wageOfferEurKWeek: z.number().int().min(0),
   contractWeeks: z.number().int().min(1).max(260),
-  currentWeek: z.number().int().nonnegative().optional(),
+  // No currentWeek: the service derives it from playthroughs.current_week —
+  // a client-supplied week would let anyone fake an 'expiring' (no-fee) deal.
 });
 
 const listForSaleSchema = z.object({
@@ -80,7 +80,7 @@ export function createScoutingMarketRoutes(): Hono<AuthEnv> {
 
   app.get('/market', zValidator('query', querySchema), async (c) => {
     const user = c.get('user');
-    const { clubId, currentWeek } = c.req.valid('query');
+    const { clubId } = c.req.valid('query');
     if (!(await clubBelongsToUser(user.id, clubId))) {
       return c.json({ error: 'NOT_FOUND' }, 404);
     }
@@ -89,7 +89,7 @@ export function createScoutingMarketRoutes(): Hono<AuthEnv> {
       .from(playthroughs)
       .where(eq(playthroughs.clubId, clubId))
       .limit(1);
-    const pool = await getMarket(clubId, { limit: 50, currentWeek });
+    const pool = await getMarket(clubId, { limit: 50 });
     return c.json({ pool, transferWindowOpen: pt?.transferWindowOpen ?? false }, 200);
   });
 
