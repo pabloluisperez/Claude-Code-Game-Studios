@@ -26,22 +26,22 @@
   {#if data.careers.length > 0}
     <section class="space-y-3">
       <h2 class="text-lg font-semibold">Carreras activas</h2>
-      {#each data.careers as c}
-        <a
-          href="/dashboard"
-          class="card bg-base-100 shadow hover:bg-base-200 transition-colors block"
-        >
-          <div class="card-body flex-row items-center justify-between">
-            <div>
-              <div class="font-bold text-lg">{c.clubName}</div>
-              <div class="text-sm opacity-60">{c.city}</div>
+      {#each data.careers as c (c.playthroughId)}
+        <form method="POST" action="?/resume">
+          <input type="hidden" name="id" value={c.playthroughId} />
+          <button type="submit" class="card bg-base-100 shadow hover:bg-base-200 transition-colors block w-full text-left">
+            <div class="card-body flex-row items-center justify-between">
+              <div>
+                <div class="font-bold text-lg">{c.clubName}</div>
+                <div class="text-sm opacity-60">{c.city}</div>
+              </div>
+              <div class="text-right">
+                <div class="text-xs opacity-50 uppercase">Semana</div>
+                <div class="font-mono text-2xl">{c.currentWeek}</div>
+              </div>
             </div>
-            <div class="text-right">
-              <div class="text-xs opacity-50 uppercase">Semana</div>
-              <div class="font-mono text-2xl">{c.currentWeek}</div>
-            </div>
-          </div>
-        </a>
+          </button>
+        </form>
       {/each}
     </section>
   {/if}

@@ -17,7 +17,8 @@
 
 import type { Actions, PageServerLoad } from './$types';
 import { fail, redirect } from '@sveltejs/kit';
-import { db, clubs, playthroughs, eq, desc } from '@smt/db';
+import { db, clubs, playthroughs, eq, and, desc } from '@smt/db';
+import { isUuid } from '$lib/uuid';
 import { createCareer } from '$lib/server/career';
 import { isOffensiveName } from '@smt/shared';
 
@@ -43,6 +44,17 @@ export const load: PageServerLoad = async ({ parent }) => {
 };
 
 export const actions: Actions = {
+  /** Open a career: the active one is the most recently updated (root layout). */
+  resume: async ({ request, locals }) => {
+    if (!locals.user) throw redirect(303, '/login');
+    const id = String((await request.formData()).get('id') ?? '');
+    if (!isUuid(id)) return fail(400, { error: 'Carrera no válida.' });
+    await db
+      .update(playthroughs)
+      .set({ updatedAt: new Date() })
+      .where(and(eq(playthroughs.id, id), eq(playthroughs.userId, locals.user.id)));
+    throw redirect(303, '/dashboard');
+  },
   create: async ({ request, locals }) => {
     if (!locals.user) throw redirect(303, '/login');
 

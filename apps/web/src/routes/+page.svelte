@@ -70,7 +70,7 @@
       </p>
       <div class="mt-10 flex flex-wrap justify-center gap-3">
         {#if data.user}
-          <a href="/game" class="btn btn-lg border-0 bg-amber-400 text-slate-900 hover:bg-amber-300 shadow-[0_6px_0_#b45309]">Seguir jugando</a>
+          <a href="/dashboard" class="btn btn-lg border-0 bg-amber-400 text-slate-900 hover:bg-amber-300 shadow-[0_6px_0_#b45309]">Seguir jugando</a>
           <a href="/comunidad" class="btn btn-lg btn-outline text-slate-100 border-slate-300/60 hover:bg-white/10">Comunidad</a>
         {:else}
           <a href="/signup" class="btn btn-lg border-0 bg-amber-400 text-slate-900 hover:bg-amber-300 shadow-[0_6px_0_#b45309]">Crear mi club gratis</a>
@@ -187,7 +187,7 @@
     <div class="absolute inset-0 -z-10 bg-gradient-to-t from-[#0a0f1e] via-[#0a0f1e]/60 to-[#0a0f1e]"></div>
     <h2 class="title text-4xl sm:text-5xl font-black uppercase">Tu afición te espera</h2>
     <p class="mt-4 text-slate-300">Crea tu club en dos minutos. Gratis.</p>
-    <a href={data.user ? '/game' : '/signup'} class="btn btn-lg mt-8 border-0 bg-amber-400 text-slate-900 hover:bg-amber-300 shadow-[0_6px_0_#b45309]">
+    <a href={data.user ? '/dashboard' : '/signup'} class="btn btn-lg mt-8 border-0 bg-amber-400 text-slate-900 hover:bg-amber-300 shadow-[0_6px_0_#b45309]">
       {data.user ? 'Seguir jugando' : 'Empezar ahora'}
     </a>
   </section>

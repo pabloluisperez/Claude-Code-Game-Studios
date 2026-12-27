@@ -35,9 +35,9 @@ export const load: PageServerLoad = async ({ parent, url }) => {
   const { user, activePlaythrough } = await parent();
   if (!user) throw redirect(303, '/login');
 
-  if (!activePlaythrough) {
-    return { hasPlaythrough: false } as const;
-  }
+  // No career yet → the career selector/creator; otherwise the dashboard of the
+  // most recently played career (the layout's activePlaythrough).
+  if (!activePlaythrough) throw redirect(303, '/game');
 
   const [latestSnapshot] = await db
     .select({ week: worldSnapshots.week, worldState: worldSnapshots.worldState })

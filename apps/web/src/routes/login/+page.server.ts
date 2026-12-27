@@ -32,6 +32,7 @@ export const actions: Actions = {
       return fail(401, { error: 'Correo o contraseña incorrectos.' });
     }
 
-    redirect(302, '/');
+    // Straight into the last played career (dashboard bounces to /game if none).
+    redirect(302, '/dashboard');
   }
 };
