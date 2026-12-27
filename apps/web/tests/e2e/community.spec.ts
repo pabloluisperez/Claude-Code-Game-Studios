@@ -40,8 +40,8 @@ test('test_community_visit_fan_and_ghost_challenge_flow', async ({ browser }) =>
 
   // ── Challenge needs a public career ────────────────────────────
   await b.goto(`/comunidad/${code}`);
-  await b.getByRole('button', { name: /retar!/i }).click();
-  await expect(b.getByRole('alert')).toContainText(/haz p[úu]blica/i);
+  await expect(b.getByRole('button', { name: /retar!/i })).toBeDisabled();
+  await expect(b.getByText(/haz p[úu]blica/i)).toBeVisible();
   await b.goto('/comunidad');
   await b.getByRole('button', { name: /hacer p[úu]blica/i }).click();
   await expect(b.locator('code.kbd')).toBeVisible();

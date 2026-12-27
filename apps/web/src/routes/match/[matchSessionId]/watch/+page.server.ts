@@ -7,7 +7,8 @@
 
 import type { PageServerLoad } from './$types';
 import { error, redirect } from '@sveltejs/kit';
-import { db, fixtures, clubs, players, eq, alias, inArray } from '@smt/db';
+import { db, fixtures, clubs, players, seasons, leagues, eq, alias, inArray } from '@smt/db';
+import { isUuid } from '$lib/uuid';
 import { arcade } from '@smt/shared';
 import { loadFixtureTeams } from '$lib/server/arcade-match';
 
@@ -20,8 +21,9 @@ interface StoredEvent {
 }
 
 export const load: PageServerLoad = async ({ params, parent, url }) => {
-  const { user } = await parent();
+  const { user, activePlaythrough } = await parent();
   if (!user) throw redirect(303, '/login');
+  if (!isUuid(params.matchSessionId)) throw error(404, 'Partido no encontrado');
 
   const homeClubs = alias(clubs, 'home_clubs');
   const awayClubs = alias(clubs, 'away_clubs');
@@ -34,13 +36,16 @@ export const load: PageServerLoad = async ({ params, parent, url }) => {
       homeScore: fixtures.homeScore,
       awayScore: fixtures.awayScore,
       matchOutcomeData: fixtures.matchOutcomeData,
+      playthroughId: leagues.playthroughId,
     })
     .from(fixtures)
     .innerJoin(homeClubs, eq(homeClubs.id, fixtures.homeClubId))
     .innerJoin(awayClubs, eq(awayClubs.id, fixtures.awayClubId))
+    .innerJoin(seasons, eq(seasons.id, fixtures.seasonId))
+    .innerJoin(leagues, eq(leagues.id, seasons.leagueId))
     .where(eq(fixtures.id, params.matchSessionId))
     .limit(1);
-  if (!fx) throw error(404, 'Partido no encontrado');
+  if (!fx || fx.playthroughId !== activePlaythrough?.id) throw error(404, 'Partido no encontrado');
   if (fx.status !== 'played') throw redirect(303, `/match/${fx.id}`);
 
   const od = (fx.matchOutcomeData ?? {}) as {

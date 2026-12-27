@@ -13,9 +13,11 @@ import type { PageServerLoad, Actions } from './$types';
 import { error, fail, redirect } from '@sveltejs/kit';
 import { db, clubs, players, playthroughs, staff, loadAdvanceContext, eq, and, asc, desc, sql } from '@smt/db';
 import { createSeededRng, generateRoster, defaultWorldState, pickTraits } from '@smt/shared';
+import { isUuid } from '$lib/uuid';
 
 export const load: PageServerLoad = async ({ params, locals }) => {
   if (!locals.user) throw redirect(303, '/login');
+  if (!isUuid(params.clubId)) throw error(404, 'Club no encontrado');
   const ctx = await loadAdvanceContext(db, locals.user.id);
   if (!ctx) {
     return { hasPlaythrough: false as const };

@@ -26,8 +26,9 @@ test.describe('Arcade match', () => {
     await page.goto(future);
     await expect(page.getByTestId('match-not-yet')).toBeVisible();
     await expect(page.getByRole('heading', { name: /jugarlo t[úu]/i })).toHaveCount(0);
-    const play = await page.goto(`${future}/play?dif=facil&min=4`);
-    expect(play?.status()).toBe(409);
+    await page.goto(`${future}/play?dif=facil&min=4`);
+    await expect(page).toHaveURL(new RegExp(`${future}$`));
+    await expect(page.getByTestId('match-not-yet')).toBeVisible();
     await page.goto('/dashboard');
     await expect(page.getByTestId('match-of-the-day')).toBeVisible();
 

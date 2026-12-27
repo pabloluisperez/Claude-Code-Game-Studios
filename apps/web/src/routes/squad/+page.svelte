@@ -347,7 +347,7 @@
           { label: 'Calidad', value: selected.calidad, prev: prev?.calidad, hint: 'Pase, remate, regate' },
         ]}
         <div class="modal modal-open">
-          <div class="modal-box max-w-2xl">
+          <div class="modal-box max-w-2xl" role="dialog" aria-modal="true" aria-label="Ficha de {selected.firstName} {selected.lastName}">
             <div class="flex gap-4 items-center">
               <Avatar seed={`player:${selected.id}:${selected.firstName}${selected.lastName}`} size={88} framed />
               <div class="flex-1">
@@ -488,3 +488,5 @@
     {/if}
   {/if}
 </div>
+
+<svelte:window onkeydown={(e) => { if (e.key === 'Escape' && selected) selected = null; }} />

@@ -129,6 +129,10 @@ export const actions: Actions = {
     }
 
     await db.transaction(async (tx) => {
+      // Lock the playthrough row so concurrent hires serialize: each one then
+      // sees (and dismisses) the previous hire → at most one active per role.
+      await tx.select({ id: playthroughs.id }).from(playthroughs).where(eq(playthroughs.id, active.id)).for('update');
+
       // Dismiss any current active staff in this role first (upgrade pattern).
       await tx
         .update(staff)

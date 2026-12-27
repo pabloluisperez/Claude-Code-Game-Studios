@@ -9,6 +9,7 @@
  */
 
 import {
+  index,
   integer,
   pgTable,
   timestamp,
@@ -48,6 +49,7 @@ export const standings = pgTable(
       t.divisionId,
       t.clubId,
     ),
+    byClub: index('standings_by_club').on(t.clubId),
   }),
 );
 

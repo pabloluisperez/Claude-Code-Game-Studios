@@ -20,6 +20,8 @@ import {
   standings,
   worldSnapshots,
   playthroughs,
+  seasons,
+  leagues,
   eq,
   and,
   ne,
@@ -30,6 +32,7 @@ import {
 import { computeEffectiveTicketPrice } from '@smt/shared/sim/economy/revenue';
 import { playSingleFixture } from '$lib/server/match-day-runner';
 import { fixtureIsDue } from '$lib/server/arcade-match';
+import { isUuid } from '$lib/uuid';
 import { weekToDate } from '@smt/shared';
 import { emitUserMatchResultEffects } from '$lib/server/user-match-result';
 import {
@@ -77,6 +80,7 @@ async function buildInteractiveView(st: InteractiveState, userSide: 'home' | 'aw
 export const load: PageServerLoad = async ({ params, parent, url }) => {
   const { user, activePlaythrough } = await parent();
   if (!user) throw redirect(303, '/login');
+  if (!isUuid(params.matchSessionId)) throw error(404, 'Partido no encontrado');
 
   const homeClubs = alias(clubs, 'home_clubs');
   const awayClubs = alias(clubs, 'away_clubs');
@@ -99,16 +103,20 @@ export const load: PageServerLoad = async ({ params, parent, url }) => {
           awayScore: fixtures.awayScore,
           matchOutcomeData: fixtures.matchOutcomeData,
           playedAt: fixtures.playedAt,
+          playthroughId: leagues.playthroughId,
         })
         .from(fixtures)
         .innerJoin(homeClubs, eq(homeClubs.id, fixtures.homeClubId))
         .innerJoin(awayClubs, eq(awayClubs.id, fixtures.awayClubId))
+        .innerJoin(seasons, eq(seasons.id, fixtures.seasonId))
+        .innerJoin(leagues, eq(leagues.id, seasons.leagueId))
         .where(eq(fixtures.id, params.matchSessionId))
         .limit(1)
     )[0];
 
   let fx = await selectFixture();
-  if (!fx) throw error(404, 'Match not found');
+  // Only matches of the user's own career (no peeking at other careers).
+  if (!fx || fx.playthroughId !== activePlaythrough?.id) throw error(404, 'Partido no encontrado');
 
   // ADR-033 Phase 3: the user's own fixture is left scheduled by runMatchDay and
   // played INTERACTIVELY here (tick-by-tick with halftime + sub-window pauses).

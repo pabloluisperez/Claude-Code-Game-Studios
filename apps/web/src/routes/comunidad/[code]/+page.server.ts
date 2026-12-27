@@ -6,7 +6,7 @@
 
 import type { PageServerLoad, Actions } from './$types';
 import { error, fail, redirect } from '@sveltejs/kit';
-import { db, players, eq, desc } from '@smt/db';
+import { db, players, playthroughs, eq, desc } from '@smt/db';
 import { loadLeagueView } from '$lib/server/league-view';
 import { headToHead } from '$lib/server/head-to-head';
 import { seasonPodiums } from '$lib/server/elo-season';
@@ -20,6 +20,7 @@ import {
   squadRating,
   createChallenge,
   activeCareerId,
+  challengeBlockers,
   todayUtc,
   FAN_VISIT_EUR_K,
 } from '$lib/server/community';
@@ -56,11 +57,15 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
       : Promise.resolve(null),
     seasonPodiums({ playthroughId: career.playthroughId }),
   ]);
+  const [myCareer] = mine
+    ? await db.select({ isPublic: playthroughs.isPublic, currentWeek: playthroughs.currentWeek }).from(playthroughs).where(eq(playthroughs.id, mine.id)).limit(1)
+    : [];
   const { userId: _u, playthroughId: _p, ...publicCareer } = career;
   return {
     career: publicCareer,
     isMine: career.userId === locals.user.id,
     hasCareer: Boolean(mine),
+    challengeBlockers: myCareer ? challengeBlockers({ isPublic: Boolean(myCareer.isPublic), currentWeek: myCareer.currentWeek }) : [],
     league: {
       divisionName: league.divisionName,
       standings: 'standings' in league ? league.standings : [],

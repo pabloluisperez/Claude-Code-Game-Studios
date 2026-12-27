@@ -17,11 +17,13 @@ import {
   prepareArcadeSession,
   submitArcadeResult,
 } from '$lib/server/arcade-match';
+import { isUuid } from '$lib/uuid';
 
 export const load: PageServerLoad = async ({ params, parent, url }) => {
   const { user, activePlaythrough } = await parent();
   if (!user) throw redirect(303, '/login');
   if (!activePlaythrough) throw redirect(303, '/dashboard');
+  if (!isUuid(params.matchSessionId)) throw error(404, 'Partido no encontrado');
 
   const difficulty = parseDifficulty(url.searchParams.get('dif'));
   const lengthMinutes = parseLength(url.searchParams.get('min'));
@@ -33,7 +35,8 @@ export const load: PageServerLoad = async ({ params, parent, url }) => {
     lengthMinutes,
   });
   if (prep.kind === 'abandoned') throw redirect(303, `/match/${params.matchSessionId}?return=dashboard&arcade=abandoned`);
-  if (prep.kind === 'unavailable') throw error(409, 'Este partido no se puede jugar en modo arcade.');
+  // Not due yet / already played / not ours: the match page explains why.
+  if (prep.kind === 'unavailable') throw redirect(303, `/match/${params.matchSessionId}`);
   return { sessionId: prep.sessionId, config: prep.config, difficulty, lengthMinutes, fixtureId: params.matchSessionId };
 };
 

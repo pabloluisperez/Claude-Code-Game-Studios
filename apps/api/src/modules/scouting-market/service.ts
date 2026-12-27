@@ -26,6 +26,7 @@ import {
   staff,
   playthroughs,
   transferOffers,
+  inPlaythroughClubs,
 } from '@smt/db';
 import {
   scoutActionCost,
@@ -93,6 +94,52 @@ async function debitBalance(tx: Tx, clubId: string, amountEurK: number): Promise
           LIMIT 1
         )`,
   );
+}
+
+/** The career a manager's club belongs to (latest playthrough of that club). */
+async function playthroughOfClub(
+  tx: Tx,
+  clubId: string,
+): Promise<{ id: string; currentWeek: number } | null> {
+  const [pt] = await tx
+    .select({ id: playthroughs.id, currentWeek: playthroughs.currentWeek })
+    .from(playthroughs)
+    .where(eq(playthroughs.clubId, clubId))
+    .orderBy(desc(playthroughs.createdAt))
+    .limit(1);
+  return pt ?? null;
+}
+
+/**
+ * Is `clubId` part of the career `playthroughId`'s world? Either it is the
+ * career's own (user) club, or an AI club of its pyramid (AI clubs have no
+ * playthroughs row — membership comes from the career's standings).
+ */
+async function clubInPlaythrough(tx: Tx, clubId: string, playthroughId: string): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: clubs.id })
+    .from(clubs)
+    .where(
+      and(
+        eq(clubs.id, clubId),
+        or(
+          sql`EXISTS (SELECT 1 FROM playthroughs p WHERE p.id = ${playthroughId} AND p.club_id = ${clubs.id})`,
+          inPlaythroughClubs(clubs.id, playthroughId),
+        ),
+      ),
+    )
+    .limit(1);
+  return !!row;
+}
+
+/** Current week of a career (server-side source of truth, never the client). */
+async function currentWeekOf(tx: Tx, playthroughId: string): Promise<number> {
+  const [pt] = await tx
+    .select({ currentWeek: playthroughs.currentWeek })
+    .from(playthroughs)
+    .where(eq(playthroughs.id, playthroughId))
+    .limit(1);
+  return pt?.currentWeek ?? 1;
 }
 
 /** Get the player's current Scout Director quality tier (0..3, 0 = none). */
@@ -181,10 +228,13 @@ export async function getMarket(
   options: { windowId?: string; currentWeek?: number | undefined; limit?: number } = {},
 ): Promise<MarketPoolEntry[]> {
   const windowId = options.windowId ?? '00000000-0000-0000-0000-000000000001';
-  const currentWeek = options.currentWeek ?? 1;
   const limit = options.limit ?? 50;
 
   return dbClient.transaction(async (tx) => {
+    // Only players of the manager's OWN career — every career has its own world.
+    const pt = await playthroughOfClub(tx, clubId);
+    if (!pt) return [];
+    const currentWeek = options.currentWeek ?? pt.currentWeek;
     const directorTier = await getScoutDirectorTier(tx, clubId);
     const state = await buildScoutState(tx, clubId, windowId, directorTier);
 
@@ -207,9 +257,12 @@ export async function getMarket(
       .from(players)
       .leftJoin(clubs, eq(clubs.id, players.clubId))
       .where(
-        or(
-          ne(players.clubId, clubId),
-          eq(players.contractStatus, 'free_agent'),
+        and(
+          eq(players.playthroughId, pt.id),
+          or(
+            ne(players.clubId, clubId),
+            eq(players.contractStatus, 'free_agent'),
+          ),
         ),
       )
       .limit(limit);
@@ -276,11 +329,14 @@ export async function scoutPlayer(params: {
   return dbClient.transaction(async (tx) => {
     // 1. Player exists + belongs to a different club
     const [player] = await tx
-      .select({ id: players.id, clubId: players.clubId })
+      .select({ id: players.id, clubId: players.clubId, playthroughId: players.playthroughId })
       .from(players)
       .where(eq(players.id, params.playerId))
       .limit(1);
-    if (!player) return err('PLAYER_NOT_FOUND' as const);
+    // Players of another career don't exist for this manager.
+    if (!player || !(await clubInPlaythrough(tx, params.clubId, player.playthroughId))) {
+      return err('PLAYER_NOT_FOUND' as const);
+    }
     if (player.clubId === params.clubId) return err('OWN_PLAYER_BLOCKED' as const);
 
     // 2. Already scouted at this level?
@@ -456,7 +512,8 @@ export type MakeOfferParams = {
   /**
    * Pablo 2026-05-26: lets makeOffer treat 'expiring' players (≤8 weeks
    * to contractEndWeek) as free-agent equivalents — no fee required.
-   * If omitted, only the static contractStatus column is used.
+   * If omitted, the player's career week (playthroughs.current_week) is used.
+   * Internal callers only — never forward a client-supplied week.
    */
   currentWeek?: number | undefined;
 };
@@ -480,12 +537,18 @@ export async function makeOffer(
         wageExpectationEurKWeek: players.wageExpectationEurKWeek,
         weeksUnsigned: players.weeksUnsigned,
         transferListed: players.transferListed,
+        playthroughId: players.playthroughId,
       })
       .from(players)
       .where(eq(players.id, params.playerId))
       .limit(1);
-    if (!player) return err('PLAYER_NOT_FOUND' as const);
+    // The buyer (user or AI club) must live in the player's career.
+    if (!player || !(await clubInPlaythrough(tx, params.clubId, player.playthroughId))) {
+      return err('PLAYER_NOT_FOUND' as const);
+    }
     if (player.clubId === params.clubId) return err('OWN_PLAYER_BLOCKED' as const);
+    // Server-side week (the route no longer accepts it from the client).
+    const currentWeek = params.currentWeek ?? (await currentWeekOf(tx, player.playthroughId));
 
     // Pablo 2026-05-26: scout gating.
     // Without a scouting_director, the manager can only sign:
@@ -497,11 +560,11 @@ export async function makeOffer(
     //   tier 1 → 1.00 × club bargainFactor
     //   tier 2 → 0.92 × (8% discount)
     //   tier 3 → 0.85 × (15% discount)
-    const isExpiringPre = params.currentWeek !== undefined && classifyContractStatus({
+    const isExpiringPre = classifyContractStatus({
       contractStatus: player.contractStatus,
       clubId: player.clubId,
       contractEndWeek: player.contractEndWeek,
-      currentWeek: params.currentWeek,
+      currentWeek,
     }) === 'expiring';
     const isOpenMarket = player.contractStatus === 'free_agent' || isExpiringPre;
     const scoutTier = await getScoutDirectorTier(tx, params.clubId);
@@ -544,12 +607,7 @@ export async function makeOffer(
 
     // Pablo 2026-05-26: 'expiring' (≤8 weeks left) acts like free agent — no fee,
     // wage acceptance only. Lets manager pre-sign for next season at no cost.
-    const isExpiring = params.currentWeek !== undefined && classifyContractStatus({
-      contractStatus: player.contractStatus,
-      clubId: player.clubId,
-      contractEndWeek: player.contractEndWeek,
-      currentWeek: params.currentWeek,
-    }) === 'expiring';
+    const isExpiring = isExpiringPre;
     if (player.contractStatus === 'free_agent' || isExpiring) {
       const accepted = freeAgentAcceptance(params.wageOfferEurKWeek, {
         wageExpectationEurKWeek: player.wageExpectationEurKWeek,

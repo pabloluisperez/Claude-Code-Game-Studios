@@ -6,7 +6,7 @@
   Control Manifest: 2026-05-19
 -->
 <script lang="ts">
-  import type { PageData } from './$types';
+  import type { PageData, ActionData } from './$types';
   import { enhance, applyAction } from '$app/forms';
   import { page } from '$app/stores';
   import { generateHeadlines } from '@smt/shared';
@@ -18,7 +18,7 @@
   import Onboarding from '$lib/components/onboarding.svelte';
   import MatchModeChoice from '$lib/components/match-mode-choice.svelte';
 
-  let { data }: { data: PageData } = $props();
+  let { data, form }: { data: PageData; form: ActionData } = $props();
 
   // Bug M2 fix: track whether the user has already watched today's match
   // result (sessionStorage flag written by /match/[id] on final whistle).
@@ -97,9 +97,10 @@
     };
   }
 
-  // Reset submitting flag once new data lands (post-advance refresh).
+  // Reset submitting flag once new data lands (post-advance refresh) — also
+  // after a STOP-event halt, which redirects to ?stop_event=… (no advanced=1).
   $effect(() => {
-    if (data.justAdvanced) {
+    if (data.justAdvanced || $page.url.searchParams.has('stop_event')) {
       advanceSubmitting = false;
       showTransition = false;
     }
@@ -376,6 +377,9 @@
           </button>
           {#if userMatchThisWeek}
             <span class="text-xs opacity-70">Si avanzas sin jugarlo, tu partido de hoy se simula.</span>
+          {/if}
+          {#if form && 'error' in form && form.error}
+            <span role="alert" class="text-sm text-error">{form.error}</span>
           {/if}
         </div>
       </div>

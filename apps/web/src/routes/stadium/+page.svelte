@@ -85,6 +85,14 @@
     }
   });
 
+  const BUY_ERRORS: Record<string, string> = {
+    INSUFFICIENT_BALANCE: 'no tienes saldo suficiente para el primer pago de esta obra.',
+    SLOT_OCCUPIED: 'ya hay otra obra en curso en el estadio; espera a que termine.',
+    INVALID_PREREQ: 'antes tienes que completar la mejora anterior.',
+    ITEM_NOT_FOUND: 'esa mejora ya no está disponible.',
+    unauthorized: 'tu sesión ha caducado, vuelve a iniciar sesión.',
+  };
+
   // Form-action error post-processing.
   $effect(() => {
     if (form?.action === 'buy' && form.error === 'CRITICAL_BALANCE_WARNING' && form.itemSlug) {
@@ -225,7 +233,7 @@
     {/if}
     {#if form?.action === 'buy' && form.error && form.error !== 'CRITICAL_BALANCE_WARNING'}
       <div class="alert alert-error mb-4">
-        ❌ No se pudo iniciar la obra: <span class="font-mono">{String(form.error)}</span>
+        ❌ No se pudo iniciar la obra: {BUY_ERRORS[String(form.error)] ?? 'error inesperado, inténtalo de nuevo.'}
       </div>
     {/if}
 

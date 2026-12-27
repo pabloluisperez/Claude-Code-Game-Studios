@@ -79,8 +79,13 @@
               <select id="min" name="min" class="select select-bordered select-sm" bind:value={minutes}>
                 {#each data.lengths as m (m)}<option value={String(m)}>{m} min</option>{/each}
               </select>
-              <button class="btn btn-accent btn-sm" disabled={busy}>{busy ? 'Preparando…' : '¡Retar!'}</button>
+              <button class="btn btn-accent btn-sm" disabled={busy || data.challengeBlockers.length > 0}>{busy ? 'Preparando…' : '¡Retar!'}</button>
             </form>
+            {#if data.challengeBlockers.length > 0}
+              <ul class="text-sm text-warning list-disc pl-5">
+                {#each data.challengeBlockers as reason (reason)}<li>{reason}</li>{/each}
+              </ul>
+            {/if}
             <form method="POST" action="/directo?/create" class="flex items-center gap-2 border-t border-base-300 pt-2">
               <input type="hidden" name="invite" value={c.code} />
               <input type="hidden" name="min" value={minutes} />

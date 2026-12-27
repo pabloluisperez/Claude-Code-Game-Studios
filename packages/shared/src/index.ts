@@ -249,6 +249,8 @@ export {
 export {
   merchUnitCost,
   merchBatchCost,
+  merchBatchCostEurK,
+  merchOrderBlocker,
   merchLeadTimeWeeks,
   computeMerchSales,
   computeConcessionRevenue,

@@ -9,7 +9,7 @@
  * Validation rules (server-side):
  *   - Must select exactly 11 players
  *   - Must include at least 1 GK
- *   - All player IDs must belong to this club
+ *   - No duplicates; all player IDs must belong to this club
  *
  * If validation fails, returns fail() with a Spanish error message.
  */
@@ -17,6 +17,7 @@
 import type { Actions, PageServerLoad } from './$types';
 import { fail, redirect } from '@sveltejs/kit';
 import { db, players, clubs, eq, asc } from '@smt/db';
+import { validateStartingXI } from '$lib/server/lineup-validation';
 
 const VALID_FORMATIONS = ['4-4-2', '4-3-3', '3-5-2', '5-3-2'] as const;
 type Formation = (typeof VALID_FORMATIONS)[number];
@@ -101,29 +102,13 @@ export const actions: Actions = {
       .limit(1);
     if (!active) return fail(400, { error: 'No hay carrera activa.' });
 
-    if (idsRaw.length !== 11) {
-      return fail(400, {
-        error: `Debes seleccionar exactamente 11 jugadores (seleccionaste ${idsRaw.length}).`,
-      });
-    }
-
-    // Validate that all selected IDs belong to this club and at least 1 is GK.
+    // Exactly 11 distinct players of this club, at least 1 GK.
     const rows = await db
       .select({ id: players.id, position: players.position })
       .from(players)
       .where(eq(players.clubId, active.clubId));
-    const rosterMap = new Map(rows.map((r) => [r.id, r.position]));
-    let gkCount = 0;
-    for (const id of idsRaw) {
-      const pos = rosterMap.get(id);
-      if (!pos) {
-        return fail(400, { error: `Jugador no pertenece a tu plantilla (id: ${id}).` });
-      }
-      if (pos === 'GK') gkCount++;
-    }
-    if (gkCount < 1) {
-      return fail(400, { error: 'Debes incluir al menos 1 portero (GK) en el XI.' });
-    }
+    const invalid = validateStartingXI(idsRaw, new Map(rows.map((r) => [r.id, r.position])));
+    if (invalid) return fail(400, { error: invalid });
 
     await db
       .update(clubs)

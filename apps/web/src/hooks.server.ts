@@ -1,7 +1,12 @@
 import type { Handle, HandleFetch } from '@sveltejs/kit';
+import { dev } from '$app/environment';
 import { validateSessionToken } from '@smt/db/auth';
 
 export const handle: Handle = async ({ event, resolve }) => {
+  // /dev/* are debug tools (cascade-log leaks world state + seeds): dev server only.
+  const p = event.url.pathname;
+  if (!dev && (p === '/dev' || p.startsWith('/dev/'))) return new Response('Not found', { status: 404 });
+
   const token = event.cookies.get('session');
 
   if (token) {

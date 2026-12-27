@@ -39,7 +39,7 @@ describe.skipIf(!hasDb)('cup lifecycle (DB)', () => {
     const { db, users, cups, inArray, eq } = await import('@smt/db');
     if (cupId) await db.delete(cups).where(eq(cups.id, cupId));
     if (botIds.length) await db.delete(users).where(inArray(users.id, botIds));
-  });
+  }, 120_000); // cascades 4 whole worlds
 
   it('test_cup_four_clubs_played_to_a_champion_with_prize', async () => {
     const { db, cups, cupTies, playthroughs, worldSnapshots, eq, and, inArray, desc } = await import('@smt/db');

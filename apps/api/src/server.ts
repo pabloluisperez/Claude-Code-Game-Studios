@@ -7,15 +7,9 @@ import { captureException, initObservability } from './lib/observability.js';
 import { env } from './env.js';
 import { authRoutes } from './auth/routes.js';
 import { clubRoutes } from './modules/clubs/routes.js';
-import { createEconomyRoutes } from './modules/economy/routes.js';
-import { createEventRoutes } from './modules/event-system/routes.js';
-import { createMatchRoutes } from './modules/match/routes.js';
-import { createManagerRpgRoutes } from './modules/manager-rpg/routes.js';
-import { createStaffRoutes } from './modules/staff/routes.js';
-import { createTVRightsRoutes } from './modules/tv-rights/routes.js';
 import { createMeRoutes } from './modules/me/routes.js';
 import { createSocketServer } from './socket/index.js';
-import { registerScheduledJobs, matchQueue } from './jobs/queues.js';
+import { registerScheduledJobs } from './jobs/queues.js';
 import { loadCatalog as loadStadiumCatalog } from './modules/stadium-upgrades/catalog.js';
 import { createStadiumUpgradesRoutes } from './modules/stadium-upgrades/routes.js';
 import { createMuseumRoutes } from './modules/museum/routes.js';
@@ -40,14 +34,10 @@ const app = new Hono()
     });
     return c.json({ error: 'Internal server error' }, 500);
   })
+  // economy/events/matches/manager-rpg/staff/tv HTTP routes were removed: unauthenticated,
+  // unused by the web (it calls the services directly server-side).
   .route('/auth', authRoutes)
   .route('/clubs', clubRoutes)
-  .route('/economy', createEconomyRoutes())
-  .route('/events', createEventRoutes())
-  .route('/matches', createMatchRoutes({ matchQueue }))
-  .route('/manager-rpg', createManagerRpgRoutes())
-  .route('/staff', createStaffRoutes())
-  .route('/tv', createTVRightsRoutes())
   .route('/me', createMeRoutes())
   .route('/stadium', createStadiumUpgradesRoutes())
   .route('/museum', createMuseumRoutes())

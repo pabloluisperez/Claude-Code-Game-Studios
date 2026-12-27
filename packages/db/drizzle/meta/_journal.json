@@ -29,6 +29,13 @@
       "when": 1798382536676,
       "tag": "0003_live_push_seasons",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798404376167,
+      "tag": "0004_abnormal_tusk",
+      "breakpoints": true
     }
   ]
 }

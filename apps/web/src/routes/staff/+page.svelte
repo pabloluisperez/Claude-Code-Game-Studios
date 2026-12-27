@@ -236,7 +236,7 @@
                         () => hireForms[`${r.role}:${tier}`]?.requestSubmit(),
                       )}
                   >
-                    Nivel {tier} · {data.wagesByTier[tier as 1 | 2 | 3]}€
+                    Nivel {tier} · {formatEurK(data.wagesByTier[tier as 1 | 2 | 3])}/sem
                   </button>
                 </form>
               {/each}

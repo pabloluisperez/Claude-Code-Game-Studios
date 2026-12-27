@@ -375,37 +375,47 @@ export const actions: Actions = {
     // runMatchDay so it can be played interactively at /match. If the player
     // advances WITHOUT playing it, resolve it one-shot now (skip) so it doesn't
     // linger, then run the result hooks (press/afición) for it.
-    const [pendingUserFx] = await db
-      .select({ id: fixtures.id })
-      .from(fixtures)
-      .where(
-        and(
-          eq(fixtures.week, ctx.playthrough.currentWeek),
-          eq(fixtures.status, 'scheduled'),
-          or(
-            eq(fixtures.homeClubId, ctx.playthrough.clubId),
-            eq(fixtures.awayClubId, ctx.playthrough.clubId),
+    let result: Awaited<ReturnType<typeof advanceDays>>;
+    try {
+      const [pendingUserFx] = await db
+        .select({ id: fixtures.id })
+        .from(fixtures)
+        .where(
+          and(
+            eq(fixtures.week, ctx.playthrough.currentWeek),
+            eq(fixtures.status, 'scheduled'),
+            or(
+              eq(fixtures.homeClubId, ctx.playthrough.clubId),
+              eq(fixtures.awayClubId, ctx.playthrough.clubId),
+            ),
           ),
-        ),
-      )
-      .limit(1);
-    if (pendingUserFx) {
-      await playSingleFixture({ playthroughId: ctx.playthrough.id, fixtureId: pendingUserFx.id });
-      await emitUserMatchResultEffects({
-        playthroughId: ctx.playthrough.id,
-        clubId: ctx.playthrough.clubId,
-        week: ctx.playthrough.currentWeek,
-      });
+        )
+        .limit(1);
+      if (pendingUserFx) {
+        await playSingleFixture({ playthroughId: ctx.playthrough.id, fixtureId: pendingUserFx.id });
+        await emitUserMatchResultEffects({
+          playthroughId: ctx.playthrough.id,
+          clubId: ctx.playthrough.clubId,
+          week: ctx.playthrough.currentWeek,
+        });
+      }
+
+      // Compute days remaining until the next week boundary. If the player
+      // is mid-week (resumed after a STOP event), this is < 7. If they're
+      // at a clean boundary, it's 7.
+      const cursorDay =
+        ctx.playthrough.currentDayOfSeason ?? ctx.playthrough.currentWeek * 7;
+      const daysToAdvance = daysUntilNextBoundary(cursorDay);
+
+      result = await advanceDays({ ctx, daysToAdvance, redirectMode });
+    } catch (err) {
+      // A concurrent advance (double click / two tabs) loses the race on a
+      // unique constraint (snapshot/week rows) — answer kindly, not with a 500.
+      if (isUniqueViolation(err)) {
+        return fail(409, { error: 'La semana ya se está avanzando en otra petición. Recarga la página en unos segundos.' });
+      }
+      throw err;
     }
-
-    // Compute days remaining until the next week boundary. If the player
-    // is mid-week (resumed after a STOP event), this is < 7. If they're
-    // at a clean boundary, it's 7.
-    const cursorDay =
-      ctx.playthrough.currentDayOfSeason ?? ctx.playthrough.currentWeek * 7;
-    const daysToAdvance = daysUntilNextBoundary(cursorDay);
-
-    const result = await advanceDays({ ctx, daysToAdvance, redirectMode });
 
     switch (result.next.type) {
       case 'stop-event':
@@ -429,3 +439,9 @@ export const actions: Actions = {
     }
   },
 };
+
+/** Postgres unique_violation (23505), raw or wrapped by Drizzle as `cause`. */
+function isUniqueViolation(err: unknown): boolean {
+  const e = err as { code?: string; cause?: { code?: string } } | null;
+  return e?.code === '23505' || e?.cause?.code === '23505';
+}

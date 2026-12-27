@@ -239,6 +239,14 @@ export type ChallengeRow = typeof ghostChallenges.$inferSelect;
 
 export type CreateChallengeResult = { ok: true; id: string } | { ok: false; error: string };
 
+/** Requirements the challenger's career must meet to issue a ghost challenge (Spanish reasons; empty = ok). */
+export function challengeBlockers(me: { isPublic: boolean; currentWeek: number }): string[] {
+  const reasons: string[] = [];
+  if (!me.isPublic) reasons.push('Haz pública tu carrera para poder retar (así te pueden devolver el reto).');
+  if (me.currentWeek < MIN_ACTIVE_WEEKS) reasons.push('Juega al menos una semana de tu carrera antes de retar.');
+  return reasons;
+}
+
 /** Freeze both XIs and create a challenge the challenger plays right away. */
 export async function createChallenge(challengerPtId: string, target: CareerRef, lengthMinutes: number, opts: { cupTieId?: string } = {}): Promise<CreateChallengeResult> {
   await forfeitStale(challengerPtId);
@@ -247,8 +255,8 @@ export async function createChallenge(challengerPtId: string, target: CareerRef,
   if (me.playthroughId === target.playthroughId || me.userId === target.userId) return { ok: false, error: 'No puedes retarte a ti mismo.' };
   if (!opts.cupTieId) {
   const [pub] = await db.select({ p: playthroughs.isPublic }).from(playthroughs).where(eq(playthroughs.id, challengerPtId)).limit(1);
-  if (!pub?.p) return { ok: false, error: 'Haz pública tu carrera para poder retar (así te pueden devolver el reto).' };
-  if (me.currentWeek < MIN_ACTIVE_WEEKS) return { ok: false, error: 'Juega al menos una semana de tu carrera antes de retar.' };
+  const blocker = challengeBlockers({ isPublic: Boolean(pub?.p), currentWeek: me.currentWeek })[0];
+  if (blocker) return { ok: false, error: blocker };
 
   const dayStart = new Date(`${todayUtc()}T00:00:00Z`);
   const todays = await db
@@ -302,7 +310,8 @@ async function settle(row: ChallengeRow, homeScore: number, awayScore: number, s
   return db.transaction(async (tx) => {
     // Guard against a concurrent settle (double submit / forfeit race).
     const [locked] = await tx.select({ state: ghostChallenges.state }).from(ghostChallenges).where(eq(ghostChallenges.id, row.id)).for('update');
-    if (!locked || (locked.state !== 'ready' && locked.state !== 'started')) return null;
+    // Only a kicked-off challenge (startChallenge → 'started') can be settled.
+    if (!locked || locked.state !== 'started') return null;
     const pts = await tx
       .select({ id: playthroughs.id, elo: playthroughs.eloRating })
       .from(playthroughs)
@@ -363,6 +372,7 @@ export async function submitChallenge(id: string, challengerPtId: string, inputL
   if (!row || row.challengerPlaythroughId !== challengerPtId || (row.state !== 'started' && row.state !== 'ready')) {
     return { ok: false, error: 'Reto no válido o ya cerrado.' };
   }
+  if (row.state !== 'started') return { ok: false, error: 'El partido no ha empezado.' };
   const config = row.config as unknown as ArcadeConfig;
   let inputs: Uint8Array;
   let commands: arcade.ArcadeCommand[];

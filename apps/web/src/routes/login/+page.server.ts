@@ -23,6 +23,9 @@ export const actions: Actions = {
       body: JSON.stringify(parsed.data)
     });
 
+    if (res.status === 429) {
+      return fail(429, { error: 'Demasiados intentos fallidos. Espera 15 minutos y vuelve a probar.' });
+    }
     if (!res.ok) {
       return fail(401, { error: 'Correo o contraseña incorrectos.' });
     }

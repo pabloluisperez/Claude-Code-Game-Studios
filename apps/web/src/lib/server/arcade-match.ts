@@ -13,7 +13,7 @@
  *      replay so it can be re-watched.
  */
 
-import { db, players, clubs, fixtures, matchSessions, worldSnapshots, clubFans, playthroughs, eq, and, ne, desc, inArray, sql } from '@smt/db';
+import { db, players, clubs, fixtures, matchSessions, worldSnapshots, clubFans, playthroughs, eq, and, ne, gt, desc, inArray, sql } from '@smt/db';
 import {
   arcade,
   type QuickMatchResult,
@@ -373,6 +373,11 @@ async function loadOwnedArcadeRow(sessionId: string, playthroughId: string): Pro
   return row;
 }
 
+/** A session can take a result only once, and only after kick-off. */
+export function arcadeSubmittable(row: { state: string; currentTick: number }): boolean {
+  return row.state === 'arcade' && row.currentTick > 0;
+}
+
 /** Kick-off happened: from now on leaving the page forfeits the arcade attempt. */
 export async function markArcadeStarted(sessionId: string, playthroughId: string): Promise<boolean> {
   const row = await loadOwnedArcadeRow(sessionId, playthroughId);
@@ -395,6 +400,9 @@ export async function submitArcadeResult(args: {
 }): Promise<{ ok: true; homeScore: number; awayScore: number; fixtureId: string } | { ok: false; error: string }> {
   const row = await loadOwnedArcadeRow(args.sessionId, args.playthroughId);
   if (!row) return { ok: false, error: 'Sesión arcade no válida o ya cerrada.' };
+  // Only a kicked-off session (`?/start` → current_tick 1) can be submitted:
+  // otherwise leaving mid-match and replaying would dodge the abandonment rule.
+  if (!arcadeSubmittable(row)) return { ok: false, error: 'El partido no ha empezado.' };
   const config = configFromRow(row);
 
   let inputs: Uint8Array;
@@ -439,8 +447,17 @@ export async function submitArcadeResult(args: {
     awayStarterIds: playedIds('away').filter((id) => isReal(id)),
   };
 
-  await db.transaction(async (tx) => {
-    await persistFixtureResult(tx, {
+  const claimed = await db.transaction(async (tx) => {
+    // Atomic claim: only one concurrent submit flips arcade → completed; the
+    // rest see 0 rows and persist nothing.
+    const [won] = await tx
+      .update(matchSessions)
+      .set({ state: 'completed', updatedAt: new Date() })
+      .where(and(eq(matchSessions.id, row.id), eq(matchSessions.state, 'arcade'), gt(matchSessions.currentTick, 0)))
+      .returning({ id: matchSessions.id });
+    if (!won) return false;
+    // Fixture already resolved elsewhere (e.g. simulated on advance): keep it.
+    const applied = await persistFixtureResult(tx, {
       fixtureId: row.fixtureId,
       seasonId: fx.seasonId,
       homeClubId: fx.homeClubId,
@@ -452,6 +469,7 @@ export async function submitArcadeResult(args: {
       result: quick,
       playedAt: new Date(),
     });
+    if (!applied) return false;
     // Keep the replay (config + input log) so the match can be re-watched.
     await tx
       .update(fixtures)
@@ -465,8 +483,9 @@ export async function submitArcadeResult(args: {
         },
       })
       .where(eq(fixtures.id, row.fixtureId));
-    await tx.update(matchSessions).set({ state: 'completed', updatedAt: new Date() }).where(eq(matchSessions.id, row.id));
+    return true;
   });
+  if (!claimed) return { ok: false, error: 'Sesión arcade no válida o ya cerrada.' };
 
   await emitUserMatchResultEffects({ playthroughId: args.playthroughId, clubId: args.clubId, week: fx.week });
   return { ok: true, homeScore: result.homeScore, awayScore: result.awayScore, fixtureId: row.fixtureId };

@@ -11,6 +11,7 @@
  */
 
 import {
+  index,
   integer,
   jsonb,
   pgTable,
@@ -55,6 +56,9 @@ export const fixtures = pgTable(
       t.week,
       t.homeClubId,
     ),
+    // FK indexes: per-club fixture lookups + cheap club deletes.
+    byHomeClub: index('fixtures_by_home_club').on(t.homeClubId),
+    byAwayClub: index('fixtures_by_away_club').on(t.awayClubId),
   }),
 );
 

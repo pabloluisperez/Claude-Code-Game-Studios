@@ -8,7 +8,7 @@
  * Control Manifest: 2026-05-19
  */
 
-import { integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { index, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { relations } from 'drizzle-orm';
 import { playthroughs } from './playthroughs.js';
 export const leagues = pgTable('leagues', {
@@ -21,7 +21,10 @@ export const leagues = pgTable('leagues', {
   createdAt: timestamp('created_at', { withTimezone: true })
     .notNull()
     .defaultNow(),
-});
+}, (t) => ({
+  // Career scoping (inPlaythroughSeasons / inPlaythroughClubs) starts here.
+  byPlaythrough: index('leagues_by_playthrough').on(t.playthroughId),
+}));
 
 export const leaguesRelations = relations(leagues, ({ many, one }) => ({
   playthrough: one(playthroughs, {
@@ -72,7 +75,9 @@ export const seasons = pgTable('seasons', {
   createdAt: timestamp('created_at', { withTimezone: true })
     .notNull()
     .defaultNow(),
-});
+}, (t) => ({
+  byLeague: index('seasons_by_league').on(t.leagueId),
+}));
 
 export const seasonsRelations = relations(seasons, ({ one, many }) => ({
   league: one(leagues, { fields: [seasons.leagueId], references: [leagues.id] }),

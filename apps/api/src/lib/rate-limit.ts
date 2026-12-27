@@ -28,6 +28,8 @@ export const RATE_LIMITS = {
   matchDecision: { max: 120, windowMs: 60_000 },
   /** /dashboard?/advance (SvelteKit form action — see hooks.server.ts). */
   advance: { max: 60, windowMs: 60_000 },
+  /** /auth/login — failed attempts per client+email (counted only on failure). */
+  loginFail: { max: 10, windowMs: 15 * 60_000 },
 } as const satisfies Record<string, RateLimitConfig>;
 
 type Bucket = { count: number; resetAt: number };
@@ -78,7 +80,13 @@ export function checkLimit(
   };
 }
 
-function clientKey(c: Context): string {
+/** True when `key` has used up its window without incrementing it. */
+export function isLimited(key: string, cfg: RateLimitConfig, now: number = Date.now()): boolean {
+  const b = buckets.get(key);
+  return !!b && b.resetAt > now && b.count >= cfg.max;
+}
+
+export function clientKey(c: Context): string {
   const forwarded = c.req.header('x-forwarded-for');
   if (forwarded) return forwarded.split(',')[0]!.trim();
   const real = c.req.header('x-real-ip');

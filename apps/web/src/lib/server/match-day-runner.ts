@@ -24,6 +24,9 @@ import {
   and,
   sql,
   inArray,
+  lte,
+  asc,
+  inPlaythroughSeasons,
   type Db,
 } from '@smt/db';
 import {
@@ -329,91 +332,131 @@ function simulateStrengthBased(
 }
 
 /**
- * Run all `status = 'scheduled'` fixtures in `week`, persisting scores and
- * updating standings. Returns the list of results for caller side effects
- * (e.g. an in-game notification feed).
+ * Run all `status = 'scheduled'` fixtures of THIS career in `week`, persisting
+ * scores and updating standings. Returns the list of results for caller side
+ * effects (e.g. an in-game notification feed).
+ *
+ * Scoped to the playthrough's own world (fixtures.season_id ∈ its seasons):
+ * every career has its own leagues/fixtures, so advancing one career must
+ * never play another career's matches.
  */
 export async function runMatchDay(args: {
   playthroughId: string;
   week: number;
 }): Promise<MatchDayResult> {
   const { playthroughId, week } = args;
-
   return db.transaction(async (tx) => {
-    // Find the user's club to identify which fixtures need full-player sim,
-    // and to SKIP the user's own fixture (Phase 2C, ADR-033): the user plays it
-    // on demand at /match. It's resolved one-shot by the advance action's
+    // Skip the user's own fixture (Phase 2C, ADR-033): the user plays it on
+    // demand at /match. It's resolved one-shot by the advance action's
     // "resolve pending" guard if they advance without playing.
-    const [userPt] = await tx
-      .select({ tier: clubs.tier, groupIndex: clubs.groupIndex, clubId: playthroughs.clubId })
-      .from(playthroughs)
-      .innerJoin(clubs, eq(clubs.id, playthroughs.clubId))
-      .where(eq(playthroughs.id, playthroughId))
-      .limit(1);
-    const userTier = userPt?.tier ?? 5;
-    const userGroup = userPt?.groupIndex ?? 0;
-    const userClubId = userPt?.clubId ?? null;
-
-    const scheduledRowsAll = await tx
-      .select({
-        id: fixtures.id,
-        seasonId: fixtures.seasonId,
-        homeClubId: fixtures.homeClubId,
-        awayClubId: fixtures.awayClubId,
-        homeTier: sql<number>`(SELECT tier FROM clubs WHERE id = ${fixtures.homeClubId})`,
-        homeGroup: sql<number>`(SELECT group_index FROM clubs WHERE id = ${fixtures.homeClubId})`,
-        homeStrength: sql<number>`(SELECT strength_rating FROM clubs WHERE id = ${fixtures.homeClubId})`,
-        awayStrength: sql<number>`(SELECT strength_rating FROM clubs WHERE id = ${fixtures.awayClubId})`,
-      })
-      .from(fixtures)
-      .where(and(eq(fixtures.week, week), eq(fixtures.status, 'scheduled')));
-
-    // Skip the user's own fixture — played interactively on demand at /match.
-    const scheduledRows = scheduledRowsAll.filter(
-      (fx) => !userClubId || (fx.homeClubId !== userClubId && fx.awayClubId !== userClubId),
-    );
-
-    const results: MatchDayResult['results'] = [];
-    const playedAt = new Date();
-
-    for (const fx of scheduledRows) {
-      const seed = `${playthroughId}:${fx.id}`;
-      const isUserDivision = fx.homeTier === userTier && fx.homeGroup === userGroup;
-      const result = isUserDivision
-        ? await simulateFixture(tx, {
-            fixtureId: fx.id,
-            homeClubId: fx.homeClubId,
-            awayClubId: fx.awayClubId,
-            seed,
-            playthroughId,
-            currentWeek: week,
-          })
-        : simulateStrengthBased(fx.homeStrength ?? 50, fx.awayStrength ?? 50, seed);
-
-      await persistFixtureResult(tx, {
-        fixtureId: fx.id,
-        seasonId: fx.seasonId,
-        homeClubId: fx.homeClubId,
-        awayClubId: fx.awayClubId,
-        seed,
-        playthroughId,
-        week,
-        isUserDivision,
-        result,
-        playedAt,
-      });
-
-      results.push({
-        fixtureId: fx.id,
-        homeClubId: fx.homeClubId,
-        awayClubId: fx.awayClubId,
-        homeScore: result.homeScore,
-        awayScore: result.awayScore,
-      });
-    }
-
+    const results = await playScheduledFixtures(tx, { playthroughId, week, skipUserFixture: true });
     return { week, played: results.length, results };
   });
+}
+
+/**
+ * Play every still-scheduled fixture of a career up to `upToWeek` (all
+ * divisions, including the user's own). Used by season rollover so tiers that
+ * end later than the user's (38 / 42 / 46 matchdays) finish their table before
+ * promotion/relegation is computed. Runs inside the caller's transaction.
+ */
+export async function playRemainingFixtures(
+  tx: Tx,
+  args: { playthroughId: string; upToWeek: number },
+): Promise<number> {
+  const results = await playScheduledFixtures(tx, {
+    playthroughId: args.playthroughId,
+    upToWeek: args.upToWeek,
+    skipUserFixture: false,
+  });
+  return results.length;
+}
+
+async function playScheduledFixtures(
+  tx: Tx,
+  args: { playthroughId: string; week?: number; upToWeek?: number; skipUserFixture: boolean },
+): Promise<MatchDayResult['results']> {
+  const { playthroughId } = args;
+  // Find the user's club to identify which fixtures need full-player sim.
+  const [userPt] = await tx
+    .select({ tier: clubs.tier, groupIndex: clubs.groupIndex, clubId: playthroughs.clubId })
+    .from(playthroughs)
+    .innerJoin(clubs, eq(clubs.id, playthroughs.clubId))
+    .where(eq(playthroughs.id, playthroughId))
+    .limit(1);
+  const userTier = userPt?.tier ?? 5;
+  const userGroup = userPt?.groupIndex ?? 0;
+  const userClubId = userPt?.clubId ?? null;
+
+  const scheduledRowsAll = await tx
+    .select({
+      id: fixtures.id,
+      week: fixtures.week,
+      seasonId: fixtures.seasonId,
+      homeClubId: fixtures.homeClubId,
+      awayClubId: fixtures.awayClubId,
+      homeTier: sql<number>`(SELECT tier FROM clubs WHERE id = ${fixtures.homeClubId})`,
+      homeGroup: sql<number>`(SELECT group_index FROM clubs WHERE id = ${fixtures.homeClubId})`,
+      homeStrength: sql<number>`(SELECT strength_rating FROM clubs WHERE id = ${fixtures.homeClubId})`,
+      awayStrength: sql<number>`(SELECT strength_rating FROM clubs WHERE id = ${fixtures.awayClubId})`,
+    })
+    .from(fixtures)
+    .where(
+      and(
+        inPlaythroughSeasons(fixtures.seasonId, playthroughId),
+        eq(fixtures.status, 'scheduled'),
+        args.week !== undefined ? eq(fixtures.week, args.week) : undefined,
+        args.upToWeek !== undefined ? lte(fixtures.week, args.upToWeek) : undefined,
+      ),
+    )
+    .orderBy(asc(fixtures.week));
+
+  const scheduledRows = args.skipUserFixture
+    ? scheduledRowsAll.filter(
+        (fx) => !userClubId || (fx.homeClubId !== userClubId && fx.awayClubId !== userClubId),
+      )
+    : scheduledRowsAll;
+
+  const results: MatchDayResult['results'] = [];
+  const playedAt = new Date();
+
+  for (const fx of scheduledRows) {
+    const seed = `${playthroughId}:${fx.id}`;
+    const isUserDivision = fx.homeTier === userTier && fx.homeGroup === userGroup;
+    const result = isUserDivision
+      ? await simulateFixture(tx, {
+          fixtureId: fx.id,
+          homeClubId: fx.homeClubId,
+          awayClubId: fx.awayClubId,
+          seed,
+          playthroughId,
+          currentWeek: fx.week,
+        })
+      : simulateStrengthBased(fx.homeStrength ?? 50, fx.awayStrength ?? 50, seed);
+
+    const applied = await persistFixtureResult(tx, {
+      fixtureId: fx.id,
+      seasonId: fx.seasonId,
+      homeClubId: fx.homeClubId,
+      awayClubId: fx.awayClubId,
+      seed,
+      playthroughId,
+      week: fx.week,
+      isUserDivision,
+      result,
+      playedAt,
+    });
+    if (!applied) continue; // played concurrently by another path
+
+    results.push({
+      fixtureId: fx.id,
+      homeClubId: fx.homeClubId,
+      awayClubId: fx.awayClubId,
+      homeScore: result.homeScore,
+      awayScore: result.awayScore,
+    });
+  }
+  return results;
 }
 
 /**
@@ -422,6 +465,12 @@ export async function runMatchDay(args: {
  * (suspensions, fatigue/morale, injuries). Shared by the weekly one-shot loop
  * AND the user's on-demand path (Phase 2A — behaviour preserved). Pablo
  * 2026-05-30.
+ *
+ * Idempotent: the fixture flips scheduled → played with a conditional UPDATE
+ * (`WHERE id = ? AND status = 'scheduled'`). Returns `true` if THIS call
+ * played it (standings + side effects applied), `false` if it was already
+ * played (nothing written). Callers must not write anything else for the
+ * fixture (replay data, session state…) when it returns `false`.
  */
 export async function persistFixtureResult(
   tx: Tx,
@@ -437,10 +486,10 @@ export async function persistFixtureResult(
     result: QuickMatchResult;
     playedAt: Date;
   },
-): Promise<void> {
+): Promise<boolean> {
   const { fixtureId, seasonId, homeClubId, awayClubId, seed, playthroughId, week, isUserDivision, result, playedAt } = args;
 
-  await tx
+  const claimed = await tx
     .update(fixtures)
     .set({
       status: 'played',
@@ -454,7 +503,9 @@ export async function persistFixtureResult(
       },
       playedAt,
     })
-    .where(eq(fixtures.id, fixtureId));
+    .where(and(eq(fixtures.id, fixtureId), eq(fixtures.status, 'scheduled')))
+    .returning({ id: fixtures.id });
+  if (claimed.length === 0) return false;
 
   await applyToStandings(tx, {
     seasonId,
@@ -479,6 +530,7 @@ export async function persistFixtureResult(
     });
     await applyInjuries(tx, { seed: `${seed}:fx-injuries`, week, events: result.events });
   }
+  return true;
 }
 
 /**
@@ -507,7 +559,7 @@ export async function playSingleFixture(args: {
         awayStrength: sql<number>`(SELECT strength_rating FROM clubs WHERE id = ${fixtures.awayClubId})`,
       })
       .from(fixtures)
-      .where(eq(fixtures.id, fixtureId))
+      .where(and(eq(fixtures.id, fixtureId), inPlaythroughSeasons(fixtures.seasonId, playthroughId)))
       .limit(1);
     if (!fx || fx.status !== 'scheduled') return null;
 
@@ -530,7 +582,7 @@ export async function playSingleFixture(args: {
         })
       : simulateStrengthBased(fx.homeStrength ?? 50, fx.awayStrength ?? 50, seed);
 
-    await persistFixtureResult(tx, {
+    const applied = await persistFixtureResult(tx, {
       fixtureId: fx.id,
       seasonId: fx.seasonId,
       homeClubId: fx.homeClubId,
@@ -542,6 +594,7 @@ export async function playSingleFixture(args: {
       result,
       playedAt: new Date(),
     });
+    if (!applied) return null;
 
     return { homeScore: result.homeScore, awayScore: result.awayScore, winner: result.winner };
   });
