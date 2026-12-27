@@ -13,7 +13,7 @@
 <article class="prose max-w-3xl mx-auto py-6">
   <h1>Términos de Servicio</h1>
 
-  <p class="opacity-70 text-sm">Última actualización: 2026-11-04 (Sprint 14, MVP v1.0)</p>
+  <p class="opacity-70 text-sm">Última actualización: 2026-12-27</p>
 
   <h2>1. Aceptación de los términos</h2>
   <p>
@@ -53,7 +53,27 @@
     cancelación de cuenta.
   </p>
 
-  <h2>6. Propiedad intelectual</h2>
+  <h2>6. Comunidad, multijugador y managers automáticos</h2>
+  <p>
+    Si haces pública tu carrera, otros jugadores pueden ver tu club, tu ciudad,
+    tu clasificación y tu puntuación ELO, hacerse aficionados, retarte y jugar
+    contra tu equipo. Los nombres públicos (usuario, club, manager y ciudad) no
+    pueden ser ofensivos; podemos rechazarlos o cambiarlos.
+  </p>
+  <p>
+    Para que la comunidad tenga actividad desde el primer día, el Servicio
+    incluye <strong>managers automáticos</strong> controlados por el propio juego.
+    Tienen carreras reales, aparecen en rankings, visitan clubes, lanzan retos y
+    participan en la Copa Comunidad con las mismas reglas que cualquier jugador.
+    Sus visitas y aportaciones económicas son parte del juego y no tienen valor
+    fuera de él.
+  </p>
+  <p>
+    En los partidos en directo, abandonar o desconectarse más de 20 segundos
+    supone perder el partido por 0-3.
+  </p>
+
+  <h2>7. Propiedad intelectual</h2>
   <p>
     El nombre del juego, el código, los datos generados procedimentalmente y
     el diseño de mecánicas son propiedad del desarrollador. Los nombres de
@@ -61,28 +81,28 @@
     representan ligas o equipos reales.
   </p>
 
-  <h2>7. Limitación de responsabilidad</h2>
+  <h2>8. Limitación de responsabilidad</h2>
   <p>
     El Servicio se ofrece sin garantía expresa o implícita. El desarrollador no
     se hace responsable de pérdidas de progreso por incidentes técnicos durante
     el MVP. Los backups diarios reducen el riesgo pero no son contractuales.
   </p>
 
-  <h2>8. Suspensión y cancelación</h2>
+  <h2>9. Suspensión y cancelación</h2>
   <p>
     Podemos suspender o cancelar tu cuenta sin previo aviso si violas estos
     Términos. Puedes solicitar la eliminación de tu cuenta enviando un correo
     al contacto indicado en la página de soporte.
   </p>
 
-  <h2>9. Cambios en los Términos</h2>
+  <h2>10. Cambios en los Términos</h2>
   <p>
     Estos Términos pueden actualizarse. Cuando lo hagamos, la fecha de "última
     actualización" se modificará. El uso continuado del Servicio tras un cambio
     implica aceptación de la nueva versión.
   </p>
 
-  <h2>10. Ley aplicable</h2>
+  <h2>11. Ley aplicable</h2>
   <p>
     Estos Términos se rigen por la legislación española. Cualquier disputa se
     resolverá en los tribunales del lugar de residencia del desarrollador,

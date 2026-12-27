@@ -85,6 +85,18 @@ test('test_live_1v1_lockstep_match_with_rejoin_ends_with_same_score', async ({ b
   await a.getByRole('button', { name: /ver repetici[óo]n/i }).click();
   await expect(a.locator('canvas')).toBeVisible({ timeout: 15_000 });
 
+  // ── Rematch: A asks, B sees the invite on the result screen and accepts ─
+  const oldUrl = a.url();
+  await a.getByRole('button', { name: /pedir la revancha/i }).click();
+  await expect(a).not.toHaveURL(oldUrl, { timeout: 15_000 });
+  await expect(a.getByText(/esperando a que entre/i)).toBeVisible();
+  const invite = b.getByRole('link', { name: /tu rival pide la revancha/i });
+  await expect(invite).toBeVisible({ timeout: 15_000 });
+  await invite.click();
+  await expect(b).toHaveURL(a.url());
+  await b.getByRole('button', { name: /aceptar el amistoso/i }).click();
+  await expect(a.getByRole('button', { name: /saltar al campo/i })).toBeVisible({ timeout: 15_000 });
+
   await ctxA.close();
   await ctxB.close();
 });

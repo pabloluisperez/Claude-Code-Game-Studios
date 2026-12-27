@@ -2,7 +2,7 @@
 import type { PageServerLoad, Actions } from './$types';
 import { error, fail, redirect } from '@sveltejs/kit';
 import type { arcade } from '@smt/shared';
-import { loadLiveMatch, joinLiveMatch, cancelLiveMatch, liveParticipants } from '$lib/server/live-match';
+import { loadLiveMatch, joinLiveMatch, cancelLiveMatch, liveParticipants, rematchFor, pendingRematch } from '$lib/server/live-match';
 import { activeCareerId } from '$lib/server/community';
 
 export const load: PageServerLoad = async ({ params, locals }) => {
@@ -13,7 +13,12 @@ export const load: PageServerLoad = async ({ params, locals }) => {
   if (role === 'visitor' && row.state !== 'waiting' && row.state !== 'completed' && row.state !== 'abandoned') throw error(403, 'Este partido ya tiene rival.');
   const people = await liveParticipants(row);
   const done = row.state === 'completed' || row.state === 'abandoned';
+  const rival = role === 'host' ? row.guestUserId : role === 'guest' ? row.hostUserId : null;
+  const rematch = done && rival
+    ? (await pendingRematch(rival, locals.user.id, row.createdAt)) ?? (await pendingRematch(locals.user.id, rival, row.createdAt))
+    : null;
   return {
+    rematch: rematch ? { id: rematch.id, mine: rematch.hostUserId === locals.user.id } : null,
     id: row.id,
     code: row.code,
     state: row.state,
@@ -39,6 +44,13 @@ export const actions: Actions = {
     const r = await joinLiveMatch(row, locals.user.id, me.id);
     if (!r.ok) return fail(400, { error: r.error });
     return { joined: true };
+  },
+  rematch: async ({ params, locals }) => {
+    if (!locals.user) throw redirect(303, '/login');
+    const row = await loadLiveMatch(params.id);
+    const next = row ? await rematchFor(row, locals.user.id) : null;
+    if (!next) return fail(400, { error: 'No se pudo pedir la revancha.' });
+    throw redirect(303, `/directo/${next.id}`);
   },
   cancel: async ({ params, locals }) => {
     if (!locals.user) throw redirect(303, '/login');

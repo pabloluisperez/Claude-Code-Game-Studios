@@ -67,11 +67,16 @@ Arcade engine (ADR-034), WorldState (`financial_balance`, `fan_attendance`),
   press "¡Saltar al campo!". Host plays at home in his stadium. No pause, no
   substitutions in v1. Leaving > 20 s (disconnect or frozen tab) = 0–3 loss.
   Reconnecting within 20 s resumes exactly where the match is.
+- **Rematch**: after full time either player can press "Pedir la revancha":
+  a new room opens hosted by the asker (their stadium), invite-only for the
+  old rival, whose result screen shows "¡Tu rival pide la revancha!" within
+  ~4 s. If both press at once they land in the same room.
 - **Effects**: none on careers, no ELO; the result and replay stay in the room.
 - **Tuning**: `LIVE_INPUT_DELAY` 6 ticks (range 3–10), `LIVE_RECONNECT_MS`
   20 000 (10 000–60 000), `LIVE_FORFEIT_GOALS` 3 — `packages/shared/src/types/live.ts`.
 - **Acceptance**: two browsers play the same match (identical fingerprints),
-  a rejoin resumes, both see the server's score, the replay plays both logs —
+  a rejoin resumes, both see the server's score, the replay plays both logs,
+  a rematch asked by one side reaches the other and can be accepted —
   `apps/web/tests/e2e/live.spec.ts`, `apps/api/tests/live/room.test.ts`,
   `packages/shared/tests/arcade/arcade_live_test.test.ts`.
 

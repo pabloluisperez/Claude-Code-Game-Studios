@@ -5,7 +5,7 @@
  * Friendlies never touch either career.
  */
 import { randomInt } from 'node:crypto';
-import { db, liveMatches, playthroughs, clubs, users, eq, and, or, desc, inArray } from '@smt/db';
+import { db, liveMatches, playthroughs, clubs, users, eq, and, or, desc, inArray, gt } from '@smt/db';
 import { arcade } from '@smt/shared';
 import { loadArcadeTeam, resolveKitClash, stadiumAmbience, parseLength } from './arcade-match';
 
@@ -71,6 +71,37 @@ export async function joinLiveMatch(row: LiveRow, guestUserId: string, guestPlay
     .where(and(eq(liveMatches.id, row.id), eq(liveMatches.state, 'waiting')))
     .returning({ id: liveMatches.id });
   return res.length ? { ok: true } : { ok: false, error: 'Otro manager se te adelantó.' };
+}
+
+/**
+ * Rematch room after a finished match: the asker hosts (in their stadium) and
+ * only the old rival may join. Reuses the asker's own pending rematch if any.
+ */
+export async function rematchFor(row: LiveRow, userId: string): Promise<LiveRow | null> {
+  const done = row.state === 'completed' || row.state === 'abandoned';
+  const rival = row.hostUserId === userId ? row.guestUserId : row.guestUserId === userId ? row.hostUserId : null;
+  if (!done || !rival) return null;
+  // Either side already asked (both may click at once) → reuse that room.
+  const pending = (await pendingRematch(rival, userId, row.createdAt)) ?? (await pendingRematch(userId, rival, row.createdAt));
+  if (pending) return pending;
+  const mine = await db
+    .select({ id: playthroughs.id })
+    .from(playthroughs)
+    .where(eq(playthroughs.id, row.hostUserId === userId ? row.hostPlaythroughId : row.guestPlaythroughId!))
+    .limit(1);
+  if (!mine[0]) return null;
+  return createLiveMatch(userId, mine[0].id, row.lengthMinutes, rival);
+}
+
+/** A waiting room hosted by `hostUserId` inviting `invitedUserId`, opened after `since`. */
+export async function pendingRematch(hostUserId: string, invitedUserId: string, since: Date): Promise<LiveRow | null> {
+  const [r] = await db
+    .select()
+    .from(liveMatches)
+    .where(and(eq(liveMatches.hostUserId, hostUserId), eq(liveMatches.invitedUserId, invitedUserId), eq(liveMatches.state, 'waiting'), gt(liveMatches.createdAt, since)))
+    .orderBy(desc(liveMatches.createdAt))
+    .limit(1);
+  return r ?? null;
 }
 
 export async function cancelLiveMatch(id: string, hostUserId: string): Promise<void> {

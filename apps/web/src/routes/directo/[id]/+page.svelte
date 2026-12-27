@@ -39,6 +39,13 @@
     return () => clearInterval(t);
   });
 
+  // After the final whistle: poll so a rival's rematch invite shows up.
+  $effect(() => {
+    if (!isPlayer || !(result ?? data.result) || data.rematch) return;
+    const t = setInterval(() => void invalidateAll(), 4000);
+    return () => clearInterval(t);
+  });
+
   function enter(): void {
     if (socket) return;
     phase = 'connecting';
@@ -138,6 +145,17 @@
           <p class="text-center text-xl font-bold">{outcome}</p>
           {#if data.replay}
             <div class="flex justify-center"><button class="btn btn-primary btn-sm" onclick={() => (watching = !watching)}>{watching ? 'Ocultar repetición' : 'Ver repetición'}</button></div>
+          {/if}
+          {#if isPlayer}
+            <div class="flex justify-center">
+              {#if data.rematch && !data.rematch.mine}
+                <a class="btn btn-accent" href="/directo/{data.rematch.id}" data-sveltekit-reload>¡Tu rival pide la revancha! Aceptar</a>
+              {:else if data.rematch}
+                <a class="btn btn-ghost btn-sm" href="/directo/{data.rematch.id}" data-sveltekit-reload>Revancha pedida · ir a la sala</a>
+              {:else}
+                <form method="POST" action="?/rematch"><button class="btn btn-accent btn-sm">Pedir la revancha</button></form>
+              {/if}
+            </div>
           {/if}
         {:else if data.state === 'waiting' && data.role === 'host'}
           <div class="space-y-2 text-center">
