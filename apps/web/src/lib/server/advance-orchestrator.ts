@@ -492,7 +492,7 @@ export async function runAdvanceTickFull(
   // have no player-visible cashflow breakdown. Errors are swallowed inside
   // tickAIClubsStadiums; this try/catch is a belt-and-suspenders guard.
   try {
-    await tickAIClubsStadiums(active.clubId);
+    await tickAIClubsStadiums(active.clubId, active.id);
   } catch {
     // AI clubs stadium tick must never block the advance pipeline.
   }

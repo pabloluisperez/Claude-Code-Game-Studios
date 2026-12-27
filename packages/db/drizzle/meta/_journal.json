@@ -36,6 +36,13 @@
       "when": 1798404376167,
       "tag": "0004_abnormal_tusk",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798407554521,
+      "tag": "0005_yellow_gauntlet",
+      "breakpoints": true
     }
   ]
 }

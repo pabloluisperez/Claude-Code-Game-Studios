@@ -1,11 +1,18 @@
-import { integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { index, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import { relations } from 'drizzle-orm';
 import { users } from './users.js';
+import { playthroughs } from './playthroughs.js';
 export const divisionEnum = pgEnum('division', ['fifth', 'fourth', 'third', 'second', 'first']);
 
 export const clubs = pgTable('clubs', {
   id: uuid('id').primaryKey().defaultRandom(),
   managerId: uuid('manager_id').references(() => users.id, { onDelete: 'set null' }),
+  /**
+   * Career whose world this club belongs to — deleting the career deletes its
+   * clubs (and, through club FKs, players/standings). Null only for legacy
+   * clubs created outside a career (API POST /clubs).
+   */
+  playthroughId: uuid('playthrough_id').references((): AnyPgColumn => playthroughs.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
   city: text('city').notNull(),
   division: divisionEnum('division').notNull().default('fifth'),
@@ -85,7 +92,7 @@ export const clubs = pgTable('clubs', {
   defaultMatchInstruction: text('default_match_instruction').notNull().default('HOLD_SHAPE'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
-});
+}, (t) => ({ byPlaythrough: index('clubs_by_playthrough').on(t.playthroughId) }));
 
 export const clubsRelations = relations(clubs, ({ one }) => ({
   manager: one(users, { fields: [clubs.managerId], references: [users.id] })

@@ -186,12 +186,14 @@ async function tickOneAIClub(clubId: string): Promise<void> {
  */
 export async function tickAIClubsStadiums(
   excludeClubId: string,
+  playthroughId: string,
 ): Promise<{ ticked: number }> {
-  // Fetch all distinct club_ids with an in_progress item, excluding the player.
+  // In-progress obras of THIS career's other clubs (never other careers').
   const result = await dbClient.execute(
-    sql`SELECT DISTINCT club_id
-        FROM stadium_upgrade_items
-        WHERE status = 'in_progress' AND club_id <> ${excludeClubId}`,
+    sql`SELECT DISTINCT i.club_id
+        FROM stadium_upgrade_items i JOIN clubs c ON c.id = i.club_id
+        WHERE i.status = 'in_progress' AND i.club_id <> ${excludeClubId}
+          AND c.playthrough_id = ${playthroughId}`,
   );
   const rows =
     (result as unknown as { rows?: Array<{ club_id: string }> }).rows

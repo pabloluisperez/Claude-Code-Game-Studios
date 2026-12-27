@@ -13,6 +13,7 @@ import {
   leagues,
   calendarEvents,
   staff,
+  eq,
 } from '@smt/db';
 import {
   defaultWorldState,
@@ -80,6 +81,7 @@ export async function createCareer(userId: string, c: NewCareer): Promise<string
         .insert(playthroughs)
         .values({ userId, clubId: newClub.id, currentWeek: 0 })
         .returning({ id: playthroughs.id });
+      await tx.update(clubs).set({ playthroughId: newPlaythrough.id }).where(eq(clubs.id, newClub.id));
 
       const rng = createSeededRng(newPlaythrough.id);
 
@@ -132,6 +134,7 @@ export async function createCareer(userId: string, c: NewCareer): Promise<string
         .values(
           aiSeeds.map((s) => ({
             managerId: null,
+            playthroughId: newPlaythrough.id,
             name: s.name,
             city: s.city,
             division: 'fifth' as const,

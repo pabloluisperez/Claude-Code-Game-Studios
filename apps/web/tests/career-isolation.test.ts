@@ -178,4 +178,22 @@ describe.skipIf(!hasDb)('career isolation (DB)', () => {
     expect(await clubsOf(b)).toEqual(bClubsBefore);
     expect(await fixturesOf(b)).toEqual(bFixturesBefore);
   }, 600_000);
+
+  it('test_career_isolation_deleting_a_user_deletes_its_clubs', async () => {
+    const { db, users, playthroughs, clubs, eq, inArray, sql } = await import('@smt/db');
+    // Arrange
+    const bClubs = (await clubsOf(b)).map((c) => c.id);
+    const aClubs = (await clubsOf(a)).map((c) => c.id);
+    const [owner] = await db.select({ userId: playthroughs.userId }).from(playthroughs).where(eq(playthroughs.id, b));
+    expect(bClubs.length).toBeGreaterThan(100);
+
+    // Act — the account deletion / bot purge path: delete the user only.
+    await db.delete(users).where(eq(users.id, owner!.userId));
+
+    // Assert — B's whole world is gone, A's untouched.
+    const count = async (ids: string[]) =>
+      (await db.select({ n: sql<number>`count(*)::int` }).from(clubs).where(inArray(clubs.id, ids)))[0]!.n;
+    expect(await count(bClubs)).toBe(0);
+    expect(await count(aClubs)).toBe(aClubs.length);
+  }, 180_000);
 });

@@ -163,10 +163,8 @@ describeDB('tier-up doble-gate evaluator', () => {
   });
 
   it('test_tick_all_clubs_decrements_active_items_for_known_clubs', async () => {
-    // Note: tickAllClubsWithActiveUpgrades() touches every club with an
-    // in_progress item across the whole DB. Vitest may run other test files
-    // in parallel against the same Postgres, so we don't assert an absolute
-    // count — we assert that OUR 2 known clubs got ticked correctly.
+    // Scoped to our clubs (clubIds): an unscoped global tick would also tick
+    // other test files' obras running in parallel on the same Postgres.
     const a = await setupClub({ budget: 10000 });
     const b = await setupClub({ budget: 10000 });
     const c = await setupClub();
@@ -178,7 +176,7 @@ describeDB('tier-up doble-gate evaluator', () => {
     await buy({ clubId: a.clubId, itemSlug: 'gradas-n1-norte' });
     await buy({ clubId: b.clubId, itemSlug: 'gradas-n1-norte' });
 
-    const result = await tickAllClubsWithActiveUpgrades();
+    const result = await tickAllClubsWithActiveUpgrades({ clubIds: [a.clubId, b.clubId, c.clubId] });
     expect(result.ticked).toBeGreaterThanOrEqual(2);
 
     // T1 starting weeksRemaining=6 → after 1 tick = 5.
@@ -203,7 +201,7 @@ describeDB('tier-up doble-gate evaluator', () => {
     await buy({ clubId: b.clubId, itemSlug: 'gradas-n1-norte' });
 
     // Act: exclude club A (simulates Phase 3b already ticking the player's club).
-    const result = await tickAllClubsWithActiveUpgrades({ excludeClubId: a.clubId });
+    const result = await tickAllClubsWithActiveUpgrades({ excludeClubId: a.clubId, clubIds: [a.clubId, b.clubId] });
 
     // Assert: ticked count does NOT include the excluded club.
     // (There may be other clubs from parallel test runs — use greaterThanOrEqual
@@ -241,7 +239,7 @@ describeDB('tier-up doble-gate evaluator', () => {
     };
 
     // Act
-    const result = await tickAllClubsWithActiveUpgrades({ tick });
+    const result = await tickAllClubsWithActiveUpgrades({ tick, clubIds: [a.clubId, b.clubId] });
 
     // Assert: B still ticked, failure not counted.
     expect(seen).toContain(b.clubId);
@@ -265,7 +263,7 @@ describeDB('tier-up doble-gate evaluator', () => {
     const noExclude = '00000000-0000-0000-0000-000000000000';
 
     for (let week = 1; week <= 5; week++) {
-      const r = await tickAllClubsWithActiveUpgrades({ excludeClubId: noExclude });
+      const r = await tickAllClubsWithActiveUpgrades({ excludeClubId: noExclude, clubIds: [ids.clubId] });
       expect(r.ticked).toBeGreaterThanOrEqual(1);
 
       const items = await db
@@ -278,7 +276,7 @@ describeDB('tier-up doble-gate evaluator', () => {
     }
 
     // 6th tick: item completes.
-    await tickAllClubsWithActiveUpgrades({ excludeClubId: noExclude });
+    await tickAllClubsWithActiveUpgrades({ excludeClubId: noExclude, clubIds: [ids.clubId] });
     const completed = await db
       .select()
       .from(stadiumUpgradeItems)

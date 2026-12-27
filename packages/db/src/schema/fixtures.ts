@@ -35,10 +35,10 @@ export const fixtures = pgTable(
       .references(() => divisions.id, { onDelete: 'cascade' }),
     homeClubId: uuid('home_club_id')
       .notNull()
-      .references(() => clubs.id),
+      .references(() => clubs.id, { onDelete: 'cascade' }),
     awayClubId: uuid('away_club_id')
       .notNull()
-      .references(() => clubs.id),
+      .references(() => clubs.id, { onDelete: 'cascade' }),
     week: integer('week').notNull(),
     matchday: integer('matchday').notNull(),
     status: text('status').notNull().default('scheduled'), // 'scheduled' | 'played'

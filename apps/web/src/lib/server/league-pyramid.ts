@@ -261,6 +261,7 @@ export async function persistPyramid(
     .values(
       aiClubs.map((c) => ({
         managerId: null,
+        playthroughId: args.playthroughId,
         name: c.name,
         city: c.city,
         division: c.tier === 1 ? 'first' as const

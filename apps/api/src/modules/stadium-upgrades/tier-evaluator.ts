@@ -97,9 +97,10 @@ export async function evaluateTierUp(
  *   counted in the `ticked` return value.
  */
 export async function tickAllClubsWithActiveUpgrades(
-  opts: { excludeClubId?: string; tick?: typeof import('./service.js').tickClub } = {},
+  opts: { excludeClubId?: string; clubIds?: readonly string[]; tick?: typeof import('./service.js').tickClub } = {},
 ): Promise<{ ticked: number }> {
   const { excludeClubId } = opts;
+  const only = opts.clubIds ? new Set(opts.clubIds) : null;
 
   // Query distinct club_ids that currently have an in_progress item.
   const result = await dbClient.execute(
@@ -107,7 +108,7 @@ export async function tickAllClubsWithActiveUpgrades(
   );
   const rows = (result as unknown as { rows?: Array<{ club_id: string }> }).rows
     ?? (result as unknown as Array<{ club_id: string }>);
-  const allClubIds = rows.map((r) => r.club_id);
+  const allClubIds = rows.map((r) => r.club_id).filter((id) => !only || only.has(id));
 
   // Exclude the player's club if requested (it is already ticked by Phase 3b
   // in the advance orchestrator — we must not double-tick it).
