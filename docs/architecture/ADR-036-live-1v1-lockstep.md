@@ -28,7 +28,7 @@ The arcade engine is deterministic (seeded PRNG, IEEE-exact math, fixed
 3. **Server authority**: the API `/live` namespace runs its own engine copy in
    lockstep (`LiveRoom`, pure + unit tested), decides full time and the score,
    and stores both input logs (`live_matches.home_log/away_log`) — the replay
-   is `runArcade(config, home, [], away)`.
+   is `runArcade(config, home, commands, away)`.
 4. **Resilience**: socket.io auto-reconnect / page reload → `live:join` again
    → full frame history → the client fast-forwards (deterministic) and plays
    on. Disconnected or not sending (frozen tab) for `LIVE_RECONNECT_MS` (20 s)
@@ -37,8 +37,17 @@ The arcade engine is deterministic (seeded PRNG, IEEE-exact math, fixed
 5. **Rooms** (`live_matches`, SvelteKit side): host creates (link + 6-char
    code, or an invite for one user from a profile); the guest joins and both
    XIs are frozen then (host at home, host's stadium ambience).
-   Friendlies have no career effects and no ELO. No pause and no manager
-   commands in live v1 (a pause would freeze the rival).
+   Friendlies have no career effects and no ELO.
+7. **Pause + manager commands** (server-authoritative): `live:pause` →
+   the room stops relaying frames (lockstep freezes both screens at the same
+   tick), the stall watchdog is off and a disconnect timer that fires during
+   the pause re-arms. `LIVE_PAUSES_PER_SIDE` (2) per side, each auto-resumes
+   after `LIVE_PAUSE_MS` (45 s); only the pauser resumes early. While paused
+   BOTH sides may send subs/tactics for their own side (`live:command`); the
+   server stamps the current engine tick, applies it to its engine (refusing
+   illegal ones), relays it and logs it in `live_matches.commands`. Clients
+   apply it before that tick's step — the same rule as `runArcade`, so the
+   replay reproduces the official score. Rejoin gets commands + pause state.
 6. The `/live` namespace authenticates the session cookie itself (namespaces
    don't inherit the default namespace middleware).
 

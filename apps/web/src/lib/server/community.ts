@@ -10,6 +10,7 @@
  * (ADR-034). Challenges never touch either career's fixtures, fatigue or money.
  */
 
+import { notifyCareer } from './push';
 import { randomInt } from 'node:crypto';
 import { db, playthroughs, clubs, users, players, clubFans, ghostChallenges, eq, and, ne, desc, sql, inArray, gte, or } from '@smt/db';
 import { arcade } from '@smt/shared';
@@ -323,6 +324,12 @@ async function settle(row: ChallengeRow, homeScore: number, awayScore: number, s
   }).then(async (delta) => {
     // A settled cup leg may complete its tie (dynamic import: cup.ts imports this module).
     if (delta !== null && row.cupTieId) await (await import('./cup')).resolveTie(row.cupTieId);
+    if (delta !== null && !row.cupTieId) {
+      // Push to the defender (fire-and-forget; challenger plays away → home = defender).
+      void careerRefById(row.challengerPlaythroughId).then((c) =>
+        notifyCareer(row.targetPlaythroughId, { title: 'Te han retado', body: `${c?.clubName ?? 'Un rival'} jugó en tu campo: ${homeScore}–${awayScore}`, url: `/comunidad/reto/${row.id}` }),
+      ).catch(() => {});
+    }
     return delta;
   });
 }
@@ -476,8 +483,8 @@ export async function careerRefById(playthroughId: string): Promise<CareerRef | 
 }
 
 /** Add k€ to a career's money (latest world snapshot, same path as the transfer market). */
-export async function creditBalance(playthroughId: string, eurK: number): Promise<void> {
-  await db.execute(sql`UPDATE world_snapshots
+export async function creditBalance(playthroughId: string, eurK: number, exec: Pick<typeof db, 'execute'> = db): Promise<void> {
+  await exec.execute(sql`UPDATE world_snapshots
     SET world_state = jsonb_set(world_state, '{financial_balance}',
       to_jsonb(COALESCE((world_state->>'financial_balance')::numeric, 0) + ${eurK}))
     WHERE id = (SELECT id FROM world_snapshots WHERE playthrough_id = ${playthroughId}

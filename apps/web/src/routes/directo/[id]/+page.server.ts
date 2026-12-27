@@ -2,7 +2,7 @@
 import type { PageServerLoad, Actions } from './$types';
 import { error, fail, redirect } from '@sveltejs/kit';
 import type { arcade } from '@smt/shared';
-import { loadLiveMatch, joinLiveMatch, cancelLiveMatch, liveParticipants, rematchFor, pendingRematch } from '$lib/server/live-match';
+import { loadLiveMatch, joinLiveMatch, cancelLiveMatch, liveParticipants, rematchFor, pendingRematch, QUICK_WINDOW_MS } from '$lib/server/live-match';
 import { activeCareerId } from '$lib/server/community';
 
 export const load: PageServerLoad = async ({ params, locals }) => {
@@ -25,12 +25,13 @@ export const load: PageServerLoad = async ({ params, locals }) => {
     role,
     lengthMinutes: row.lengthMinutes,
     invitedOnly: Boolean(row.invitedUserId),
+    quick: row.quick ? { expired: Date.now() - row.createdAt.getTime() > QUICK_WINDOW_MS } : null,
     canJoin: role === 'visitor' && row.state === 'waiting' && (!row.invitedUserId || row.invitedUserId === locals.user.id),
     host: people.host,
     guest: people.guest,
     result: done ? { homeScore: row.homeScore ?? 0, awayScore: row.awayScore ?? 0, forfeitSide: row.forfeitSide as 'home' | 'away' | null } : null,
     replay: row.state === 'completed' && row.config && row.homeLog != null && row.awayLog != null
-      ? { config: row.config as unknown as arcade.ArcadeConfig, homeLog: row.homeLog, awayLog: row.awayLog }
+      ? { config: row.config as unknown as arcade.ArcadeConfig, homeLog: row.homeLog, awayLog: row.awayLog, commands: (row.commands ?? []) as arcade.ArcadeCommand[] }
       : null,
   };
 };

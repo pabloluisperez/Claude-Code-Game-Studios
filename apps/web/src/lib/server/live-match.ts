@@ -5,7 +5,8 @@
  * Friendlies never touch either career.
  */
 import { randomInt } from 'node:crypto';
-import { db, liveMatches, playthroughs, clubs, users, eq, and, or, desc, inArray, gt } from '@smt/db';
+import { notify } from './push';
+import { db, liveMatches, playthroughs, clubs, users, eq, and, or, desc, asc, inArray, gt, ne, sql } from '@smt/db';
 import { arcade } from '@smt/shared';
 import { loadArcadeTeam, resolveKitClash, stadiumAmbience, parseLength } from './arcade-match';
 
@@ -15,7 +16,7 @@ const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const newCode = () => Array.from({ length: 6 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
 
 /** Open a room (cancels the host's previous unstarted rooms). */
-export async function createLiveMatch(hostUserId: string, hostPlaythroughId: string, lengthMinutes: number, invitedUserId: string | null = null): Promise<LiveRow | null> {
+export async function createLiveMatch(hostUserId: string, hostPlaythroughId: string, lengthMinutes: number, invitedUserId: string | null = null, quick = false): Promise<LiveRow | null> {
   if (invitedUserId === hostUserId) return null;
   await db
     .update(liveMatches)
@@ -24,10 +25,13 @@ export async function createLiveMatch(hostUserId: string, hostPlaythroughId: str
   for (let i = 0; i < 5; i++) {
     const [row] = await db
       .insert(liveMatches)
-      .values({ code: newCode(), hostUserId, hostPlaythroughId, invitedUserId, lengthMinutes: parseLength(String(lengthMinutes)) })
+      .values({ code: newCode(), hostUserId, hostPlaythroughId, invitedUserId, quick, lengthMinutes: parseLength(String(lengthMinutes)) })
       .onConflictDoNothing()
       .returning();
-    if (row) return row;
+    if (row) {
+      if (invitedUserId) notify(invitedUserId, { title: 'Te invitan a un amistoso en directo', body: `Partido de ${row.lengthMinutes} min: entra antes de que se cierre la sala.`, url: `/directo/${row.id}` });
+      return row;
+    }
   }
   return null;
 }
@@ -71,6 +75,48 @@ export async function joinLiveMatch(row: LiveRow, guestUserId: string, guestPlay
     .where(and(eq(liveMatches.id, row.id), eq(liveMatches.state, 'waiting')))
     .returning({ id: liveMatches.id });
   return res.length ? { ok: true } : { ok: false, error: 'Otro manager se te adelantó.' };
+}
+
+/** Quick match ("Buscar rival"): rooms older than this are no longer matched. */
+export const QUICK_WINDOW_MS = 3 * 60_000;
+export const QUICK_LENGTH_MIN = 6;
+
+const quickOpen = (excludeUserId: string, since: Date) =>
+  and(eq(liveMatches.quick, true), eq(liveMatches.state, 'waiting'), ne(liveMatches.hostUserId, excludeUserId), gt(liveMatches.createdAt, since));
+
+/** Quick rooms of other managers still waiting for a rival. */
+export async function quickSearching(userId: string, now = new Date()): Promise<number> {
+  const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(liveMatches).where(quickOpen(userId, new Date(now.getTime() - QUICK_WINDOW_MS)));
+  return r?.n ?? 0;
+}
+
+/**
+ * Join the oldest open quick room of another manager; if none, open one.
+ * Race-safety: joinLiveMatch is a conditional UPDATE (state='waiting'), so two
+ * joiners can't take the same room. Two managers who both open rooms at once
+ * converge: after inserting, the newer room (by createdAt, id) cancels itself
+ * and joins the older one.
+ */
+export async function quickMatch(userId: string, playthroughId: string, now = new Date()): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+  const since = new Date(now.getTime() - QUICK_WINDOW_MS);
+  const tryJoin = async (mine: LiveRow | null): Promise<string | null> => {
+    const open = await db.select().from(liveMatches).where(quickOpen(userId, since)).orderBy(asc(liveMatches.createdAt), asc(liveMatches.id)).limit(5);
+    for (const room of open) {
+      if (mine && (room.createdAt > mine.createdAt || (room.createdAt.getTime() === mine.createdAt.getTime() && room.id > mine.id))) break;
+      if ((await joinLiveMatch(room, userId, playthroughId)).ok) return room.id;
+    }
+    return null;
+  };
+  const joined = await tryJoin(null);
+  if (joined) return { ok: true, id: joined };
+  const mine = await createLiveMatch(userId, playthroughId, QUICK_LENGTH_MIN, null, true);
+  if (!mine) return { ok: false, error: 'No se pudo abrir la búsqueda.' };
+  const older = await tryJoin(mine);
+  if (older) {
+    await cancelLiveMatch(mine.id, userId);
+    return { ok: true, id: older };
+  }
+  return { ok: true, id: mine.id };
 }
 
 /**
@@ -143,6 +189,7 @@ export async function liveOverview(userId: string) {
     .limit(10);
   return {
     invites,
+    searching: await quickSearching(userId),
     recent: recent.map(({ config, ...r }) => {
       const c = config as arcade.ArcadeConfig | null;
       return { ...r, homeName: c?.home.name ?? '?', awayName: c?.away.name ?? '?', mySide: r.hostUserId === userId ? ('home' as const) : ('away' as const) };

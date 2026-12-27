@@ -22,6 +22,13 @@
       "when": 1798321203762,
       "tag": "0002_cup",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798382536676,
+      "tag": "0003_live_push_seasons",
+      "breakpoints": true
     }
   ]
 }

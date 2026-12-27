@@ -51,6 +51,30 @@ test('test_live_1v1_lockstep_match_with_rejoin_ends_with_same_score', async ({ b
   const [ta, tb] = [await tick(a), await tick(b)];
   expect(Math.abs(ta - tb)).toBeLessThan(400);
 
+  // ── Pause: A pauses (both freeze), makes a sub (applied on both), resumes ─
+  type W = { __arcadeState: () => { subs: { home: string[] } } };
+  const subsHome = (p: Page) => p.evaluate(() => (window as unknown as W).__arcadeState().subs.home.length);
+  await a.getByRole('button', { name: /^pausa/i }).click();
+  await expect(a.getByRole('heading', { name: 'Pausa', exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(b.getByRole('heading', { name: /pausa del rival/i })).toBeVisible({ timeout: 10_000 });
+  await a.waitForTimeout(700); // let both reach the server's last frame
+  const frozenA = await tick(a);
+  await a.waitForTimeout(1500);
+  expect(await tick(a)).toBe(frozenA);
+  expect(await tick(b)).toBe(frozenA);
+  await a.getByRole('button', { name: /^cambios/i }).click();
+  await a.getByRole('list', { name: 'En el campo' }).getByRole('button').nth(9).click();
+  await a.getByRole('list', { name: 'Banquillo' }).getByRole('button').first().click();
+  await a.getByRole('button', { name: /confirmar cambio/i }).click();
+  await expect.poll(() => subsHome(a), { timeout: 10_000 }).toBe(1);
+  await expect.poll(() => subsHome(b), { timeout: 10_000 }).toBe(1);
+  await a.getByRole('button', { name: /volver/i }).click();
+  await a.getByRole('button', { name: /reanudar/i }).click();
+  await expect(b.getByRole('heading', { name: /pausa del rival/i })).toBeHidden({ timeout: 10_000 });
+  await expect.poll(() => tick(a), { timeout: 20_000 }).toBeGreaterThan(frozenA + 120);
+  await expect.poll(() => tick(b), { timeout: 20_000 }).toBeGreaterThan(frozenA + 120);
+  await expect(a.getByRole('button', { name: /pausa \(te quedan 1\)/i })).toBeVisible();
+
   // ── Guest drops and rejoins: resumes by fast-forwarding ─────────
   await b.reload();
   await expect(a.getByText(/el rival se ha desconectado/i)).toBeVisible({ timeout: 10_000 });

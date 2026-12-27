@@ -6,6 +6,7 @@
   import type { PageData, ActionData } from './$types';
   import { enhance } from '$app/forms';
   import ClubShield from '$lib/components/club-shield.svelte';
+  import PushToggle from '$lib/components/push-toggle.svelte';
 
   let { data, form }: { data: PageData; form: ActionData } = $props();
 
@@ -42,6 +43,8 @@
         {form.rewarded ? `Le has dado ${data.rules.eurK}.000 € y un aficionado más.` : 'Hoy ya no puede recibir más premios, pero tu racha suma.'}
       </div>
     {/if}
+
+    {#if data.pushKey}<PushToggle publicKey={data.pushKey} />{/if}
 
     <section class="card bg-base-200" aria-labelledby="perfil">
       <div class="card-body gap-3">
@@ -88,6 +91,12 @@
       <div class="card-body gap-3">
         <h2 id="directo" class="card-title text-lg">🔴 Amistoso en directo</h2>
         <p class="text-sm opacity-80">Tú contra otro manager, a la vez y cada uno con su equipo. Crea una sala y pásale el enlace, o entra con su código.</p>
+        <div class="flex flex-wrap items-center gap-3">
+          <form method="POST" action="/directo?/quick" class="flex items-center gap-2">
+            <button class="btn btn-accent btn-sm">⚡ Buscar rival</button>
+            <span class="text-xs opacity-70">{data.live.searching > 0 ? `${data.live.searching} ${data.live.searching === 1 ? 'manager buscando' : 'managers buscando'} rival` : '6 min · el primero que entre'}</span>
+          </form>
+        </div>
         <div class="flex flex-wrap gap-3">
           <form method="POST" action="/directo?/create" class="flex items-center gap-2">
             <select name="min" class="select select-bordered select-sm" aria-label="Duración">

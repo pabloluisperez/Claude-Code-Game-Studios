@@ -5,6 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import { arcade } from '@smt/shared';
 import { LiveRoom } from '../../src/modules/live/room.js';
+import { LIVE_PAUSES_PER_SIDE, LIVE_PAUSE_MS } from '@smt/shared/types/live';
 
 const DELAY = 6;
 
@@ -84,4 +85,76 @@ describe('LiveRoom', () => {
     expect(room.stalled(25_000, 20_000)).toBe('home');
     expect(room.stalled(10_000, 20_000)).toBeNull();
   });
+
+  it('test_live_room_pause_limits_and_only_pauser_resumes', () => {
+    const room = new LiveRoom(config(), DELAY, 0);
+    room.flush();
+    expect(room.pause('home', 1000)).toBe(1000 + LIVE_PAUSE_MS);
+    expect(room.pause('away', 1000)).toBeNull(); // already paused
+    expect(room.resume('away', 2000)).toBe(false); // not the pauser
+    expect(room.resume('home', 2000)).toBe(true);
+    for (let i = 1; i < LIVE_PAUSES_PER_SIDE; i++) { expect(room.pause('home', 3000)).not.toBeNull(); room.resume(null, 3000); }
+    expect(room.pause('home', 4000)).toBeNull(); // limit reached
+    expect(room.pause('away', 4000)).not.toBeNull(); // the rival still has his own
+  });
+
+  it('test_live_room_paused_relays_nothing_no_stall_then_auto_resume_flushes', () => {
+    const room = new LiveRoom(config(), DELAY, 0);
+    room.flush();
+    room.pause('home', 0);
+    expect(room.addInput('home', DELAY + 1, 1, 0)).toBeNull();
+    expect(room.addInput('away', DELAY + 1, 2, 0)).toBeNull(); // both held, but paused
+    expect(room.emitted).toBe(DELAY);
+    expect(room.stalled(40_000, 20_000)).toBeNull();
+    expect(room.resume(null, LIVE_PAUSE_MS)).toBe(true); // timeout
+    expect(room.flush()).toEqual({ from: DELAY + 1, home: [1], away: [2] });
+    expect(room.stalled(LIVE_PAUSE_MS + 5_000, 20_000)).toBeNull(); // stall clocks restarted
+  });
+
+  it('test_live_room_commands_only_while_paused_own_side_and_tick_stamped', () => {
+    const cfg = withBench(config('live-cmd'));
+    const room = new LiveRoom(cfg, DELAY, 0);
+    room.flush();
+    expect(room.command('home', { kind: 'formation', formation: '4-3-3' })).toBeNull(); // not paused
+    room.pause('away', 0);
+    expect(room.command('away', { kind: 'sub', outId: 'home-9', inId: 'home-b0' })).toBeNull(); // not his side
+    expect(room.command('home', { kind: 'sub', outId: 'home-9', inId: 'nope' })).toBeNull(); // illegal
+    expect(room.command('home', { kind: 'formation', formation: '9-9-9' })).toBeNull(); // malformed
+    const c = room.command('home', { kind: 'sub', outId: 'home-9', inId: 'home-b0' });
+    expect(c).toEqual({ tick: DELAY, side: 'home', kind: 'sub', outId: 'home-9', inId: 'home-b0' });
+    expect(room.command('home', { kind: 'sub', outId: 'home-b0', inId: 'home-b0' })).toBeNull(); // already used
+  });
+
+  it('test_live_room_match_with_pause_and_sub_matches_replay_with_commands', () => {
+    const cfg = withBench(config('live-cmd-full'));
+    const room = new LiveRoom(cfg, DELAY, 0);
+    room.flush();
+    let r = 777;
+    const rnd = () => ((r = (r * 1103515245 + 12345) & 0x7fffffff) >> 8) & arcade.INPUT_MASK_MAX;
+    let t = DELAY + 1;
+    while (!room.result && t < 20000) {
+      if (t === 900) {
+        room.pause('away', 0);
+        expect(room.command('away', { kind: 'sub', outId: 'away-10', inId: 'away-b1' })).not.toBeNull();
+        expect(room.command('home', { kind: 'mentality', mentality: 'attacking' })).not.toBeNull();
+      }
+      room.addInput('home', t, rnd(), 0);
+      room.addInput('away', t, rnd(), 0);
+      if (t === 905) { room.resume('away', 0); room.flush(); }
+      t++;
+    }
+    const res = room.result!;
+    expect(res.commands).toHaveLength(2);
+    const max = arcade.maxMatchTicks(cfg);
+    const replay = arcade.runArcade(cfg, arcade.decodeInputLog(res.homeLog, max), res.commands, arcade.decodeInputLog(res.awayLog, max));
+    expect([replay.homeScore, replay.awayScore]).toEqual([res.homeScore, res.awayScore]);
+    // Without the commands the replay diverges (the sub really changed the match).
+    const plain = arcade.runArcade(cfg, arcade.decodeInputLog(res.homeLog, max), [], arcade.decodeInputLog(res.awayLog, max));
+    expect(JSON.stringify(plain.events)).not.toBe(JSON.stringify(replay.events));
+  });
 });
+
+function withBench(cfg: arcade.ArcadeConfig): arcade.ArcadeConfig {
+  const bench = (t: arcade.ArcadeTeamInput, side: string) => t.players.slice(5, 9).map((p, i) => ({ ...p, id: `${side}-b${i}`, number: 12 + i }));
+  return { ...cfg, home: { ...cfg.home, bench: bench(cfg.home, 'home') }, away: { ...cfg.away, bench: bench(cfg.away, 'away') } };
+}

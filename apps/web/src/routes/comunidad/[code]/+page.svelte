@@ -94,6 +94,45 @@
     </div>
   {/if}
 
+  {#if data.h2h}
+    {@const h = data.h2h}
+    <section class="card bg-base-200" aria-labelledby="h2h">
+      <div class="card-body gap-2">
+        <h2 id="h2h" class="card-title text-lg">⚔️ Cara a cara</h2>
+        {#if h.total === 0}
+          <p class="text-sm opacity-70">Todavía no os habéis enfrentado. ¡Rétale o invítale a un directo!</p>
+        {:else}
+          <p class="text-sm" data-testid="h2h-summary">
+            <b class="text-success">{h.summary.w} G</b> · <b>{h.summary.d} E</b> · <b class="text-error">{h.summary.l} P</b>
+            <span class="opacity-60">en {h.total} {h.total === 1 ? 'partido' : 'partidos'} (tus goles primero)</span>
+          </p>
+          <ul class="text-sm space-y-1">
+            {#each h.items as m (m.kind + m.id)}
+              <li class="flex items-center gap-2">
+                <span class="badge badge-sm {m.kind === 'directo' ? 'badge-error' : m.kind === 'copa' ? 'badge-warning' : 'badge-ghost'}">{m.kind === 'directo' ? 'Directo' : m.kind === 'copa' ? 'Copa' : 'Reto'}</span>
+                <a class="link link-hover font-mono" href={m.kind === 'directo' ? `/directo/${m.id}` : `/comunidad/reto/${m.id}`}>{m.mine}–{m.theirs}</a>
+                <span class="opacity-60 text-xs">{m.mine > m.theirs ? 'Victoria' : m.mine < m.theirs ? 'Derrota' : 'Empate'}{m.kind !== 'directo' ? (m.iChallenged ? ' · en su campo' : ' · en tu campo') : ''}</span>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
+    </section>
+  {/if}
+
+  {#if data.seasons.length > 0}
+    <section class="card bg-base-200" aria-labelledby="temporadas">
+      <div class="card-body gap-1">
+        <h2 id="temporadas" class="card-title text-lg">🏅 Temporadas de ranking</h2>
+        <ul class="text-sm">
+          {#each data.seasons as t (t.number)}
+            <li>{t.rank <= 3 ? ['🥇', '🥈', '🥉'][t.rank - 1] : `${t.rank}º`} Temporada {t.number} <span class="opacity-60">· {t.elo} ELO</span></li>
+          {/each}
+        </ul>
+      </div>
+    </section>
+  {/if}
+
   <div class="grid md:grid-cols-2 gap-4">
     <section class="card bg-base-200" aria-labelledby="estadio">
       <div class="card-body gap-2">

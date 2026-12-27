@@ -12,6 +12,7 @@
   const current = $derived(tabs.find((t) => t.id === data.tab)!);
   const divisionLabel: Record<string, string> = { first: 'Primera', second: 'Segunda', third: '1ª RFEF', fourth: '2ª RFEF', fifth: '3ª RFEF' };
   const medal = ['🥇', '🥈', '🥉'];
+  const seasons = $derived([...new Set(data.podiums.map((p) => p.number))].map((n) => ({ number: n, rows: data.podiums.filter((p) => p.number === n) })));
 </script>
 
 <svelte:head><title>Ranking — Total Soccer Manager</title></svelte:head>
@@ -28,6 +29,12 @@
     {/each}
   </div>
   <p class="text-center text-sm opacity-70">{current.help}</p>
+  {#if data.tab === 'elo'}
+    <p class="text-center font-semibold" data-testid="season-header">
+      Temporada {data.season.number} · termina {data.season.daysLeft <= 1 ? 'hoy' : `en ${data.season.daysLeft} días`}
+      <span class="block text-xs font-normal opacity-70">Podio: 50 k€ · 30 k€ · 20 k€ para su carrera. Al acabar, todos los ELO se acercan a 1000.</span>
+    </p>
+  {/if}
 
   {#if data.rows.length === 0}
     <div class="rounded-2xl bg-base-content/5 p-10 text-center">
@@ -54,5 +61,23 @@
         </li>
       {/each}
     </ol>
+  {/if}
+
+  {#if data.tab === 'elo' && seasons.length > 0}
+    <section class="space-y-2" aria-labelledby="podios">
+      <h2 id="podios" class="text-center text-xl font-bold">Podios de temporadas anteriores</h2>
+      <div class="grid gap-3 sm:grid-cols-2">
+        {#each seasons as s (s.number)}
+          <div class="rounded-xl bg-base-content/5 p-3 ring-1 ring-base-content/10">
+            <p class="font-semibold">Temporada {s.number}</p>
+            <ol class="text-sm">
+              {#each s.rows as p (p.rank)}
+                <li>{medal[p.rank - 1]} {#if p.code}<a class="link link-hover" href="/comunidad/{p.code}">{p.clubName}</a>{:else}{p.clubName}{/if} <span class="opacity-60">· {p.username} · {p.elo} ELO</span></li>
+              {/each}
+            </ol>
+          </div>
+        {/each}
+      </div>
+    </section>
   {/if}
 </div>

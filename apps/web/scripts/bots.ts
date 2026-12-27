@@ -7,12 +7,14 @@
  *   pnpm -F @smt/web bots status
  *   pnpm -F @smt/web bots cup [n=7]         # n bots join the open Copa Comunidad (fill-up for tests/ops)
  *   pnpm -F @smt/web bots cup-finish        # admin: expire rounds now; the assistant plays what's missing until the cup ends
+ *   pnpm -F @smt/web bots season-finish     # admin: close the ELO season now (podium, prizes, soft reset, next season)
  *   pnpm -F @smt/web bots purge --yes       # deletes ALL bot users + their careers
  *
  * Needs DATABASE_URL (and REDIS_URL if the advance pipeline enqueues jobs).
  */
 import { seedBots, botTick, purgeBots } from '../src/lib/server/bots';
 import { currentCup, joinCup, cupTick } from '../src/lib/server/cup';
+import { seasonTick } from '../src/lib/server/elo-season';
 import { cups } from '@smt/db';
 import { cupEntries } from '@smt/db';
 import { db, users, playthroughs, eq, sql, desc } from '@smt/db';
@@ -72,6 +74,9 @@ async function main() {
     }
     const [last] = await db.select().from(cups).orderBy(desc(cups.number)).limit(1);
     log(`última copa #${last?.number}: ${last?.state}`);
+  } else if (cmd === 'season-finish') {
+    const r = await seasonTick(new Date(), true);
+    log(r.finished ? `temporada ${r.finished} cerrada` : 'no se pudo cerrar (otro proceso la está cerrando)');
   } else if (cmd === 'purge') {
     if (!args.includes('--yes')) {
       log('purge borra TODOS los usuarios bot y sus carreras. Repite con --yes para confirmar.');

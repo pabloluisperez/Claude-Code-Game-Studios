@@ -7,7 +7,7 @@
  * once. The server's engine decides full time and the official score.
  */
 import { arcade } from '@smt/shared';
-import { LIVE_FORFEIT_GOALS, type LiveFrames } from '@smt/shared/types/live';
+import { LIVE_FORFEIT_GOALS, LIVE_PAUSES_PER_SIDE, LIVE_PAUSE_MS, type LiveFrames } from '@smt/shared/types/live';
 
 type Side = 'home' | 'away';
 
@@ -17,6 +17,7 @@ export interface RoomResult {
   forfeitSide: Side | null;
   homeLog: string;
   awayLog: string;
+  commands: arcade.ArcadeCommand[];
 }
 
 export class LiveRoom {
@@ -25,6 +26,10 @@ export class LiveRoom {
   emitted = 0;
   result: RoomResult | null = null;
   readonly lastInputAt: Record<Side, number>;
+  /** Accepted manager commands, tick-stamped (applied before that tick's step). */
+  readonly commands: arcade.ArcadeCommand[] = [];
+  paused: { side: Side; until: number } | null = null;
+  readonly pausesUsed: Record<Side, number> = { home: 0, away: 0 };
   private readonly state: arcade.ArcadeState;
 
   constructor(
@@ -54,8 +59,46 @@ export class LiveRoom {
     return this.flush();
   }
 
+  /** Pause the match (no frames relayed until resume). Returns the deadline, or null if refused. */
+  pause(side: Side, now: number): number | null {
+    if (this.result || this.paused || this.pausesUsed[side] >= LIVE_PAUSES_PER_SIDE) return null;
+    this.pausesUsed[side]++;
+    this.paused = { side, until: now + LIVE_PAUSE_MS };
+    return this.paused.until;
+  }
+
+  /** Resume: `side` = manual (only the pauser), null = auto at timeout. */
+  resume(side: Side | null, now: number): boolean {
+    if (!this.paused || (side && side !== this.paused.side)) return false;
+    this.paused = null;
+    // Nobody was expected to send during the pause: restart the stall clocks.
+    this.lastInputAt.home = now;
+    this.lastInputAt.away = now;
+    return true;
+  }
+
+  /**
+   * A side's sub/tactic, only while paused and only for its own side. Stamped
+   * with the current engine tick (no step happens while paused, so it applies
+   * right before the next step — same rule as runArcade) and applied to the
+   * server engine now; illegal ones (bad ids, sub limit) are refused.
+   */
+  command(side: Side, raw: unknown): arcade.ArcadeCommand | null {
+    if (!this.paused || this.result || this.commands.length >= 40) return null;
+    let cmd: arcade.ArcadeCommand;
+    try {
+      [cmd] = arcade.parseArcadeCommands([{ ...(raw as object), tick: this.state.tick, side }], side, arcade.maxMatchTicks(this.config)) as [arcade.ArcadeCommand];
+    } catch {
+      return null;
+    }
+    if (!arcade.applyArcadeCommand(this.state, cmd)) return null;
+    this.commands.push(cmd);
+    return cmd;
+  }
+
   /** Step the server engine through every tick both sides now hold. */
   flush(): { from: number; home: number[]; away: number[] } | null {
+    if (this.paused) return null;
     const from = this.emitted + 1;
     const ready = Math.min(this.inputs.home.length, this.inputs.away.length);
     const cap = arcade.maxMatchTicks(this.config);
@@ -80,7 +123,7 @@ export class LiveRoom {
 
   /** The side that stopped sending while the other kept playing (stall), if any. */
   stalled(now: number, timeoutMs: number): Side | null {
-    if (this.result) return null;
+    if (this.result || this.paused) return null;
     for (const side of ['home', 'away'] as const) {
       const other = side === 'home' ? 'away' : 'home';
       const behind = this.inputs[side].length <= this.emitted;
@@ -97,6 +140,7 @@ export class LiveRoom {
         forfeitSide,
         homeLog: arcade.encodeInputLog(this.inputs.home.slice(0, this.emitted)),
         awayLog: arcade.encodeInputLog(this.inputs.away.slice(0, this.emitted)),
+        commands: this.commands.slice(),
       };
     }
     return this.result;

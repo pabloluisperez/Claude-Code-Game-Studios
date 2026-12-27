@@ -8,6 +8,8 @@ import type { PageServerLoad, Actions } from './$types';
 import { error, fail, redirect } from '@sveltejs/kit';
 import { db, players, eq, desc } from '@smt/db';
 import { loadLeagueView } from '$lib/server/league-view';
+import { headToHead } from '$lib/server/head-to-head';
+import { seasonPodiums } from '$lib/server/elo-season';
 import { stadiumAmbience, ARCADE_LENGTHS, parseLength } from '$lib/server/arcade-match';
 import {
   findPublicCareer,
@@ -48,6 +50,12 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
           .reverse()
           .map((f) => ({ id: f.id, week: f.week, homeName: f.homeName, awayName: f.awayName, homeScore: f.homeScore, awayScore: f.awayScore }))
       : [];
+  const [h2h, seasons] = await Promise.all([
+    mine && career.userId !== locals.user.id
+      ? headToHead({ playthroughId: mine.id, userId: locals.user.id }, { playthroughId: career.playthroughId, userId: career.userId })
+      : Promise.resolve(null),
+    seasonPodiums({ playthroughId: career.playthroughId }),
+  ]);
   const { userId: _u, playthroughId: _p, ...publicCareer } = career;
   return {
     career: publicCareer,
@@ -66,6 +74,8 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
     ambience,
     lengths: ARCADE_LENGTHS,
     eurK: FAN_VISIT_EUR_K,
+    h2h,
+    seasons: seasons.map((x) => ({ number: x.number, rank: x.rank, elo: x.elo })),
   };
 };
 

@@ -105,6 +105,10 @@ export const liveMatches = pgTable(
     homeScore: integer('home_score'),
     awayScore: integer('away_score'),
     forfeitSide: text('forfeit_side'),
+    /** Quick-match room ("Buscar rival"): open to the first queued manager. */
+    quick: boolean('quick').notNull().default(false),
+    /** Subs/tactics commands made during live pauses (ArcadeCommand[] with side+tick), for server replay. */
+    commands: jsonb('commands'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     startedAt: timestamp('started_at', { withTimezone: true }),
     completedAt: timestamp('completed_at', { withTimezone: true }),
@@ -173,4 +177,46 @@ export const cupTies = pgTable(
     winnerPlaythroughId: uuid('winner_playthrough_id'),
   },
   (t) => ({ byCup: index('cup_ties_by_cup').on(t.cupId, t.round, t.slot) }),
+);
+
+/** Web Push subscriptions (one per browser/device). Dead endpoints (404/410) are deleted on send. */
+export const pushSubscriptions = pgTable('push_subscriptions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  endpoint: text('endpoint').notNull().unique(),
+  p256dh: text('p256dh').notNull(),
+  auth: text('auth').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Monthly ELO seasons. At `endsAt` the top careers get a prize and a palmarés
+ * line, then every ELO is softly reset toward 1000.
+ * state: active → finished.
+ */
+export const eloSeasons = pgTable('elo_seasons', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  number: integer('number').notNull().unique(),
+  startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+  endsAt: timestamp('ends_at', { withTimezone: true }).notNull(),
+  state: text('state').notNull().default('active'),
+  finishedAt: timestamp('finished_at', { withTimezone: true }),
+});
+
+export const eloSeasonResults = pgTable(
+  'elo_season_results',
+  {
+    seasonId: uuid('season_id')
+      .notNull()
+      .references(() => eloSeasons.id, { onDelete: 'cascade' }),
+    playthroughId: uuid('playthrough_id')
+      .notNull()
+      .references(() => playthroughs.id, { onDelete: 'cascade' }),
+    rank: integer('rank').notNull(),
+    elo: integer('elo').notNull(),
+    prizeK: integer('prize_k').notNull().default(0),
+  },
+  (t) => ({ pk: primaryKey({ columns: [t.seasonId, t.playthroughId] }) }),
 );

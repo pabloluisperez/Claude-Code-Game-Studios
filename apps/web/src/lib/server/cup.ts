@@ -8,6 +8,7 @@
  * score, then a seeded penalty shoot-out. Cup legs don't change ELO or count
  * against the daily challenge limit. The champion gets a trophy + a prize.
  */
+import { notifyCareer } from './push';
 import { db, cups, cupEntries, cupTies, ghostChallenges, playthroughs, users, clubs, eq, and, desc, asc, inArray, isNull, sql } from '@smt/db';
 import { arcade } from '@smt/shared';
 import { careerRefById, createChallenge, loadChallenge, autoPlayChallenge, forfeitStale, creditBalance } from './community';
@@ -132,7 +133,14 @@ export async function startCup(cupId: string, now: Date): Promise<void> {
   }
   await db.insert(cupTies).values(
     bracketPairs(size).map(([sa, sb], slot) => ({ cupId, round: 1, slot, aPlaythroughId: field[sa - 1]!.pt, bPlaythroughId: field[sb - 1]!.pt })),
-  );
+  );  notifyTies(field.map((e) => e.pt), 1);
+}
+
+/** Push: the tie in `round` is now playable (fire-and-forget; bots never subscribe). */
+function notifyTies(pts: (string | null)[], round: number): void {
+  for (const pt of pts) {
+    if (pt) notifyCareer(pt, { title: 'Copa Comunidad', body: `Tu eliminatoria de la ronda ${round} ya se puede jugar (${CUP_ROUND_HOURS} h).`, url: '/comunidad/copa' });
+  }
 }
 
 /**
@@ -200,6 +208,7 @@ async function advanceRound(cupId: string, round: number): Promise<void> {
     next.push({ cupId, round: round + 1, slot: i / 2, aPlaythroughId: ties[i]!.winnerPlaythroughId, bPlaythroughId: ties[i + 1]!.winnerPlaythroughId });
   }
   await db.insert(cupTies).values(next);
+  notifyTies(ties.map((t) => t.winnerPlaythroughId), round + 1);
 }
 
 /**

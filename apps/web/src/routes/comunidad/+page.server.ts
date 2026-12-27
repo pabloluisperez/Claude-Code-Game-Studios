@@ -23,6 +23,7 @@ import {
   markCommunitySeen,
 } from '$lib/server/community';
 import { liveOverview } from '$lib/server/live-match';
+import { vapidPublicKey } from '$lib/server/push';
 
 export const load: PageServerLoad = async ({ parent, url, locals }) => {
   const { user, activePlaythrough } = await parent();
@@ -46,6 +47,7 @@ export const load: PageServerLoad = async ({ parent, url, locals }) => {
   const seenBefore = await markCommunitySeen(activePlaythrough.id);
   return {
     hasPlaythrough: true as const,
+    pushKey: vapidPublicKey(),
     seenBefore: seenBefore?.toISOString() ?? null,
     me: { isPublic: me?.isPublic ?? false, code: me?.code ?? null, elo: me?.elo ?? 1000, fans },
     myPlaythroughId: activePlaythrough.id,

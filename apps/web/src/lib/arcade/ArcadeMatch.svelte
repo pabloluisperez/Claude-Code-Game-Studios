@@ -15,6 +15,7 @@
     type ArcadeConfig, type ArcadeEvent, type ArcadeState, type ArcadeAttrs, type ArcadePlayer,
     type HighlightContext, type ArcadeCommand, type ArcadeFormation, type ArcadeMentality, type ArcadePosition,
   } from '@smt/shared/sim/arcade/index';
+  import { LIVE_PAUSES_PER_SIDE, type LiveCommandRequest } from '@smt/shared/types/live';
   import { createInput, type ArcadeInput } from './input';
   import { createSound } from './sound';
   import type { ArcadeRenderer } from './renderer';
@@ -27,7 +28,16 @@
      * both sides' masks (index 0 = tick 1); `send(t, mask)` ships our mask for
      * tick t; `sent` = how many of our masks the server already has.
      */
-    live?: { side: 'home' | 'away'; delay: number; frames: { home: number[]; away: number[] }; sent: number; send: (t: number, mask: number) => void };
+    live?: {
+      side: 'home' | 'away'; delay: number; frames: { home: number[]; away: number[] }; sent: number; send: (t: number, mask: number) => void;
+      /** Server-accepted subs/tactics (tick-stamped); grows as they are relayed. */
+      commands: ArcadeCommand[];
+      pause: () => void; resume: () => void; command: (c: LiveCommandRequest) => void;
+    };
+    /** live: the active pause (`until` = local ms deadline) or null; reactive. */
+    livePause?: { side: 'home' | 'away'; until: number } | null;
+    /** live: pauses this side has already used. */
+    livePausesUsed?: number;
     /** replay mode: RLE input log from encodeInputLog. */
     inputLog?: string;
     /** replay mode, live 1v1 (humanSide 'both'): away's input log. */
@@ -40,7 +50,7 @@
     onFinish?: (r: { inputLog: string; homeScore: number; awayScore: number; commands: ArcadeCommand[] }) => void;
     onExit?: () => void;
   };
-  let { config, mode, inputLog, inputLog2, commands: replayCommands, highlight, live, onStart, onFinish, onExit }: Props = $props();
+  let { config, mode, inputLog, inputLog2, commands: replayCommands, highlight, live, livePause = null, livePausesUsed = 0, onStart, onFinish, onExit }: Props = $props();
 
   const STEP_MS = 1000 / 60;
   const MAX_CATCHUP = 5;
@@ -73,6 +83,8 @@
   const mySide: 'home' | 'away' = untrack(() => live?.side ?? (config.humanSide === 'away' ? 'away' : 'home'));
   const isLive = untrack(() => mode === 'live');
   let liveIdx = 0;
+  let liveCmdIdx = 0;
+  let nowMs = $state(Date.now());
   let sentUpTo = 0;
   let waiting = $state(false);
   const issued: ArcadeCommand[] = [];
@@ -94,6 +106,7 @@
   ];
 
   function refreshSquad(): void {
+    if (!st) return;
     const used = st.subs[mySide];
     const team = config[mySide];
     const f = st.tactics[mySide].formation;
@@ -119,6 +132,13 @@
   const inRow = $derived(squad?.bench.find((b) => b.id === subIn) ?? null);
 
   function issue(cmd: { kind: 'sub'; outId: string; inId: string } | { kind: 'formation'; formation: ArcadeFormation } | { kind: 'mentality'; mentality: ArcadeMentality }): void {
+    if (isLive) {
+      // Live: the server stamps the tick, applies it and relays it to both of us.
+      live?.command(cmd);
+      subOut = null;
+      subIn = null;
+      return;
+    }
     const c = { ...cmd, tick: st.tick, side: mySide } as ArcadeCommand;
     if (applyArcadeCommand(st, c)) {
       issued.push(c);
@@ -128,6 +148,34 @@
     subIn = null;
     refreshSquad();
   }
+
+  /** Live: apply relayed commands whose tick we've reached (before that tick's step, as runArcade). */
+  function applyLiveCommands(): void {
+    if (!live) return;
+    let changed = false;
+    while (liveCmdIdx < live.commands.length && live.commands[liveCmdIdx]!.tick <= st.tick) {
+      const c = live.commands[liveCmdIdx++]!;
+      if (applyArcadeCommand(st, c) && c.kind === 'sub') say('info', 'Cambio', st.config[c.side].shortName, 1500);
+      changed = true;
+    }
+    if (changed) { updateHud(); if (paused) refreshSquad(); }
+  }
+
+  // Live: the server owns the pause; mirror it (both sides get the menu for changes).
+  $effect(() => {
+    const p = livePause;
+    if (!isLive) return;
+    untrack(() => {
+      if (p && !paused) { paused = true; pauseTab = 'menu'; refreshSquad(); }
+      else if (!p && paused) { paused = false; acc = 0; }
+    });
+    if (!p) return;
+    const t = setInterval(() => (nowMs = Date.now()), 250);
+    return () => clearInterval(t);
+  });
+  const pauseLeft = $derived(livePause ? Math.max(0, Math.ceil((livePause.until - nowMs) / 1000)) : 0);
+  const pauseClock = $derived(`${Math.floor(pauseLeft / 60)}:${String(pauseLeft % 60).padStart(2, '0')}`);
+  const myPause = $derived(livePause?.side === mySide);
 
   function openTab(t: 'subs' | 'tactics'): void { refreshSquad(); subOut = null; subIn = null; pauseTab = t; }
   let thumb = $state({ x: 0, y: 0 });
@@ -217,6 +265,7 @@
     if (mode === 'live' && live) {
       // Our mask goes out `delay` ticks ahead; the step uses the relayed pair.
       if (sentUpTo < st.tick + live.delay + 1) live.send(++sentUpTo, mask);
+      applyLiveCommands();
       stepArcade(st, live.frames.home[liveIdx] ?? 0, live.frames.away[liveIdx] ?? 0);
       liveIdx++;
       liveTrace();
@@ -351,7 +400,9 @@
       if (rpPos >= rpEnd) skipReplay();
       else { renderer?.render(drawGhost()); return; }
     }
-    if (started && !paused && !ended) {
+    // Live keeps stepping through relayed frames while paused (the server stops sending them).
+    if (isLive && started && !ended) applyLiveCommands();
+    if (started && (!paused || isLive) && !ended) {
       // Dev-only fast-forward for E2E tests (never in production builds).
       const devSpeed = import.meta.env.DEV ? ((window as unknown as { __arcadeSpeed?: number }).__arcadeSpeed ?? 1) : 1;
       acc += dt * speed * devSpeed;
@@ -399,7 +450,13 @@
   }
 
   function togglePause(): void {
-    if (!started || ended || replaying || isLive) return; // live: the rival can't be paused
+    if (!started || ended || replaying) return;
+    if (isLive) {
+      // Live: ask the server; it pauses both screens (mirrored via livePause).
+      if (!livePause) { if (livePausesUsed < LIVE_PAUSES_PER_SIDE) live?.pause(); }
+      else if (myPause) live?.resume();
+      return;
+    }
     paused = !paused;
     pauseTab = 'menu';
     if (paused) refreshSquad();
@@ -460,7 +517,7 @@
         // (deterministic engine → same state as the rival), then play on.
         sentUpTo = Math.max(live.delay, live.sent);
         const upTo = Math.min(live.frames.home.length, live.frames.away.length) - live.delay;
-        while (liveIdx < upTo && st.phase !== 'fulltime') { stepArcade(st, live.frames.home[liveIdx]!, live.frames.away[liveIdx]!); liveIdx++; liveTrace(); }
+        while (liveIdx < upTo && st.phase !== 'fulltime') { applyLiveCommands(); stepArcade(st, live.frames.home[liveIdx]!, live.frames.away[liveIdx]!); liveIdx++; liveTrace(); }
         eventIdx = st.events.length;
       }
     }
@@ -527,6 +584,9 @@
     <div class="absolute left-2 top-2 flex gap-1">
       {#if mode !== 'live'}
         <button type="button" tabindex="-1" class="btn btn-xs btn-neutral opacity-80 sm:btn-sm" onclick={(e) => press(e, togglePause)} aria-label="Pausa">⏸</button>
+      {:else if !paused}
+        <button type="button" tabindex="-1" class="btn btn-xs btn-neutral opacity-80 sm:btn-sm" disabled={livePausesUsed >= LIVE_PAUSES_PER_SIDE}
+          onclick={(e) => press(e, togglePause)} aria-label="Pausa (te quedan {LIVE_PAUSES_PER_SIDE - livePausesUsed})">⏸ {LIVE_PAUSES_PER_SIDE - livePausesUsed}</button>
       {/if}
       <button type="button" tabindex="-1" class="btn btn-xs btn-neutral opacity-80 sm:btn-sm" onclick={toggleMute} aria-label={muted ? 'Activar sonido' : 'Silenciar'} aria-pressed={muted}>{muted ? '🔇' : '🔊'}</button>
       {#if mode === 'replay'}
@@ -641,9 +701,15 @@
         <div class="w-full {pauseTab === 'subs' ? 'max-w-3xl' : 'max-w-md'}">
           {#if pauseTab === 'menu'}
             <div class="flex flex-col items-center gap-3">
-              <h2 class="text-3xl font-extrabold">Pausa</h2>
-              <button type="button" class="btn btn-primary w-48" onclick={(e) => press(e, togglePause)}>Continuar</button>
-              {#if mode === 'play'}
+              {#if isLive}
+                <h2 class="text-3xl font-extrabold">{myPause ? 'Pausa' : 'Pausa del rival'}</h2>
+                <p class="text-sm text-white/70" role="status">{myPause ? `Se reanuda sola en ${pauseClock}` : `Haciendo cambios · ${pauseClock}`}</p>
+                {#if myPause}<button type="button" class="btn btn-primary w-48" onclick={(e) => press(e, togglePause)}>Reanudar</button>{/if}
+              {:else}
+                <h2 class="text-3xl font-extrabold">Pausa</h2>
+                <button type="button" class="btn btn-primary w-48" onclick={(e) => press(e, togglePause)}>Continuar</button>
+              {/if}
+              {#if mode === 'play' || isLive}
                 <button type="button" class="btn btn-neutral w-48" onclick={() => openTab('subs')}>Cambios ({squad?.used ?? 0}/{MAX_SUBS})</button>
                 <button type="button" class="btn btn-neutral w-48" onclick={() => openTab('tactics')}>Táctica</button>
               {/if}
@@ -749,7 +815,7 @@
         {#if onExit}<button type="button" class="btn btn-sm btn-neutral" onclick={() => onExit?.()}>Cerrar</button>{/if}
       </div>
     {/if}
-    {#if waiting && !ended}
+    {#if waiting && !ended && !paused}
       <div class="pointer-events-none absolute inset-x-0 top-14 flex justify-center">
         <div class="rounded-lg bg-black/75 px-4 py-2 text-sm font-semibold" role="status">Esperando al rival…</div>
       </div>

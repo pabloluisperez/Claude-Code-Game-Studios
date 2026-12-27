@@ -8,15 +8,20 @@
   import { invalidateAll } from '$app/navigation';
   import { onDestroy } from 'svelte';
   import { io, type Socket } from 'socket.io-client';
-  import type { LiveClientToServerEvents, LiveServerToClientEvents, LiveFrames } from '@smt/shared/types/live';
-  import type { ArcadeConfig } from '@smt/shared/sim/arcade/index';
+  import { LIVE_PAUSES_PER_SIDE, LIVE_PAUSE_MS, type LiveClientToServerEvents, type LiveServerToClientEvents, type LiveFrames, type LiveCommandRequest } from '@smt/shared/types/live';
+  import type { ArcadeConfig, ArcadeCommand } from '@smt/shared/sim/arcade/index';
   import ArcadeMatch from '$lib/arcade/ArcadeMatch.svelte';
   import ClubShield from '$lib/components/club-shield.svelte';
   import { matchLock } from '$lib/stores/match-lock';
 
   let { data, form }: { data: PageData; form: ActionData } = $props();
 
-  type LiveLink = { side: 'home' | 'away'; delay: number; frames: LiveFrames; sent: number; send: (t: number, m: number) => void };
+  type LiveLink = {
+    side: 'home' | 'away'; delay: number; frames: LiveFrames; sent: number; send: (t: number, m: number) => void;
+    commands: ArcadeCommand[]; pause: () => void; resume: () => void; command: (c: LiveCommandRequest) => void;
+  };
+  let livePause = $state<{ side: 'home' | 'away'; until: number } | null>(null);
+  let pausesUsed = $state({ home: 0, away: 0 });
   let phase = $state<'lobby' | 'connecting' | 'waiting' | 'playing' | 'ended' | 'error'>('lobby');
   let link = $state.raw<LiveLink | null>(null);
   let liveConfig = $state.raw<ArcadeConfig | null>(null);
@@ -56,7 +61,15 @@
     socket.on('live:error', (d) => { errorMsg = d.message; phase = 'error'; });
     socket.on('live:start', (d) => {
       const frames: LiveFrames = { home: d.frames.home.slice(), away: d.frames.away.slice() };
-      link = { side: d.side, delay: d.delay, frames, sent: d.sent, send: (t, m) => socket?.emit('live:input', t, m) };
+      link = {
+        side: d.side, delay: d.delay, frames, sent: d.sent, send: (t, m) => socket?.emit('live:input', t, m),
+        commands: d.commands.slice(),
+        pause: () => socket?.emit('live:pause'),
+        resume: () => socket?.emit('live:resume'),
+        command: (c) => socket?.emit('live:command', c),
+      };
+      livePause = d.pause ? { side: d.pause.side, until: Date.now() + d.pause.remainingMs } : null;
+      pausesUsed = { ...d.pausesUsed };
       liveConfig = d.config;
       rivalOnline = true;
       matchKey++; // (re)mount: a rejoin fast-forwards through the history
@@ -71,6 +84,12 @@
       if (skip < 0) return; // gap: a rejoin will resend the history
       for (let i = skip; i < f.home.length; i++) { fr.home.push(f.home[i]!); fr.away.push(f.away[i]!); }
     });
+    socket.on('live:paused', (d) => {
+      livePause = { side: d.side, until: Date.now() + d.remainingMs };
+      pausesUsed[d.side]++;
+    });
+    socket.on('live:resumed', () => { livePause = null; });
+    socket.on('live:command', (c) => { link?.commands.push(c); });
     socket.on('live:opponent', (d) => { rivalOnline = d.connected; });
     socket.on('live:end', (d) => {
       result = d;
@@ -107,7 +126,7 @@
     </div>
     <div class="h-[calc(100dvh-9rem)] min-h-[360px] overflow-hidden rounded-lg">
       {#key matchKey}
-        <ArcadeMatch config={liveConfig} mode="live" live={link} />
+        <ArcadeMatch config={liveConfig} mode="live" live={link} {livePause} livePausesUsed={pausesUsed[link.side]} />
       {/key}
     </div>
   </div>
@@ -159,6 +178,11 @@
           {/if}
         {:else if data.state === 'waiting' && data.role === 'host'}
           <div class="space-y-2 text-center">
+            {#if data.quick && !data.quick.expired}
+              <p class="font-semibold">⚡ Buscando rival… el primer manager que pulse «Buscar rival» entra aquí.</p>
+            {:else if data.quick}
+              <p class="font-semibold">Nadie disponible ahora mismo. Prueba más tarde o comparte el código.</p>
+            {/if}
             <p>Pásale este enlace o el código a tu rival{data.invitedOnly ? ' (solo puede entrar el manager invitado)' : ''}:</p>
             <div class="flex flex-wrap items-center justify-center gap-2">
               <code class="kbd kbd-lg">{data.code}</code>
@@ -175,7 +199,7 @@
           <div class="text-center space-y-2">
             {#if phase === 'lobby'}
               <button class="btn btn-accent btn-lg" onclick={enter}>¡Saltar al campo!</button>
-              <p class="text-xs opacity-60">Sin pausa: si te vas más de 20 s, pierdes 0–3.</p>
+              <p class="text-xs opacity-60">{LIVE_PAUSES_PER_SIDE} pausas de {LIVE_PAUSE_MS / 1000} s por equipo para hacer cambios. Si te vas más de 20 s, pierdes 0–3.</p>
             {:else}
               <p><span class="loading loading-spinner loading-sm"></span> {phase === 'connecting' ? 'Conectando…' : 'Esperando a que tu rival salte al campo…'}</p>
             {/if}
@@ -186,7 +210,7 @@
 
     {#if watching && data.replay}
       <div class="h-[min(70dvh,640px)] min-h-[320px] overflow-hidden rounded-lg">
-        <ArcadeMatch config={data.replay.config} mode="replay" inputLog={data.replay.homeLog} inputLog2={data.replay.awayLog} />
+        <ArcadeMatch config={data.replay.config} mode="replay" inputLog={data.replay.homeLog} inputLog2={data.replay.awayLog} commands={data.replay.commands} />
       </div>
     {/if}
   </div>

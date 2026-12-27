@@ -27,6 +27,7 @@ interface Active {
   room: LiveRoom | null;
   sockets: Partial<Record<Side, LiveSocket>>;
   dropTimers: Partial<Record<Side, ReturnType<typeof setTimeout>>>;
+  pauseTimer?: ReturnType<typeof setTimeout>;
   config: arcade.ArcadeConfig;
 }
 
@@ -56,6 +57,7 @@ export function liveNamespace(io: Server): void {
         forfeitSide: r.forfeitSide,
         homeLog: r.homeLog,
         awayLog: r.awayLog,
+        commands: r.commands,
         completedAt: new Date(),
       })
       .where(eq(liveMatches.id, matchId));
@@ -63,6 +65,7 @@ export function liveNamespace(io: Server): void {
 
   async function end(matchId: string, a: Active, r: RoomResult): Promise<void> {
     for (const t of Object.values(a.dropTimers)) clearTimeout(t);
+    clearTimeout(a.pauseTimer);
     active.delete(matchId);
     try {
       await persist(matchId, r);
@@ -77,7 +80,10 @@ export function liveNamespace(io: Server): void {
     a.room = new LiveRoom(a.config, LIVE_INPUT_DELAY, Date.now());
     void db.update(liveMatches).set({ state: 'playing', startedAt: new Date() }).where(eq(liveMatches.id, matchId)).catch(() => {});
     for (const side of ['home', 'away'] as const) {
-      a.sockets[side]!.emit('live:start', { config: a.config, side, delay: LIVE_INPUT_DELAY, frames: { home: [], away: [] }, sent: LIVE_INPUT_DELAY });
+      a.sockets[side]!.emit('live:start', {
+        config: a.config, side, delay: LIVE_INPUT_DELAY, frames: { home: [], away: [] }, sent: LIVE_INPUT_DELAY,
+        commands: [], pause: null, pausesUsed: { home: 0, away: 0 },
+      });
     }
     // Ticks 1..delay are pre-filled: relay them right away so both start moving.
     const first = a.room.flush();
@@ -113,7 +119,12 @@ export function liveNamespace(io: Server): void {
 
       if (a.room) {
         // Resume: full history, then tell the rival we're back.
-        socket.emit('live:start', { config: a.config, side, delay: a.room.delay, frames: a.room.frames(), sent: a.room.inputs[side].length });
+        const r = a.room;
+        socket.emit('live:start', {
+          config: a.config, side, delay: r.delay, frames: r.frames(), sent: r.inputs[side].length,
+          commands: r.commands, pause: r.paused ? { side: r.paused.side, remainingMs: Math.max(0, r.paused.until - Date.now()) } : null,
+          pausesUsed: { ...r.pausesUsed },
+        });
         socket.to(roomName(matchId)).emit('live:opponent', { connected: true });
       } else {
         socket.emit('live:waiting');
@@ -131,6 +142,42 @@ export function liveNamespace(io: Server): void {
       if (a.room.result) void end(matchId, a, a.room.result);
     });
 
+    /** Resume (manual or timeout) and relay whatever both sides sent meanwhile. */
+    function resume(matchId: string, a: Active, side: Side | null): void {
+      if (!a.room?.resume(side, Date.now())) return;
+      clearTimeout(a.pauseTimer);
+      ns.to(roomName(matchId)).emit('live:resumed');
+      const frames = a.room.flush();
+      if (frames) ns.to(roomName(matchId)).emit('live:frames', frames);
+      if (a.room.result) void end(matchId, a, a.room.result);
+    }
+
+    const mine = (): { matchId: string; side: Side; a: Active & { room: LiveRoom } } | null => {
+      const { matchId, side } = socket.data;
+      const a = matchId ? active.get(matchId) : undefined;
+      if (!matchId || !side || !a?.room || a.sockets[side]?.id !== socket.id) return null;
+      return { matchId, side, a: a as Active & { room: LiveRoom } };
+    };
+
+    socket.on('live:pause', () => {
+      const m = mine();
+      const until = m?.a.room.pause(m.side, Date.now());
+      if (!m || until == null) return;
+      ns.to(roomName(m.matchId)).emit('live:paused', { side: m.side, remainingMs: until - Date.now() });
+      m.a.pauseTimer = setTimeout(() => resume(m.matchId, m.a, null), until - Date.now());
+    });
+
+    socket.on('live:resume', () => {
+      const m = mine();
+      if (m) resume(m.matchId, m.a, m.side);
+    });
+
+    socket.on('live:command', (raw) => {
+      const m = mine();
+      const cmd = m?.a.room.command(m.side, raw);
+      if (m && cmd) ns.to(roomName(m.matchId)).emit('live:command', cmd);
+    });
+
     socket.on('disconnect', () => {
       const { matchId, side } = socket.data;
       if (!matchId || !side) return;
@@ -142,10 +189,15 @@ export function liveNamespace(io: Server): void {
         return;
       }
       ns.to(roomName(matchId)).emit('live:opponent', { connected: false });
-      a.dropTimers[side] = setTimeout(() => {
-        const cur = active.get(matchId);
-        if (cur?.room && !cur.sockets[side]) void end(matchId, cur, cur.room.forfeit(side));
-      }, LIVE_RECONNECT_MS);
+      const arm = (): void => {
+        a.dropTimers[side] = setTimeout(() => {
+          const cur = active.get(matchId);
+          if (!cur?.room || cur.sockets[side]) return;
+          if (cur.room.paused) return arm(); // a pause doesn't count against the reconnect window
+          void end(matchId, cur, cur.room.forfeit(side));
+        }, LIVE_RECONNECT_MS);
+      };
+      arm();
     });
   });
 

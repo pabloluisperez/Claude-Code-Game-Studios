@@ -1,6 +1,6 @@
 # Total Soccer Manager on docker-lab (CT 130). Public URL via traefik (CT 125):
 # https://soccer.traefik.localdomain  (deploy/docker-lab/traefik-soccer.yaml)
-# Secrets in .env next to this file (POSTGRES_PASSWORD), never in git.
+# Secrets in .env next to this file (POSTGRES_PASSWORD, VAPID_*), never in git.
 name: soccer-manager
 
 x-app: &app
@@ -11,6 +11,10 @@ x-app: &app
     NODE_ENV: production
     DATABASE_URL: postgres://smt:${POSTGRES_PASSWORD}@postgres:5432/smt
     REDIS_URL: redis://redis:6379
+    # Web Push (ADR-039) — generated once into .env by deploy.sh; empty = push off.
+    VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+    VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+    VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@localhost}
 
 services:
   postgres:

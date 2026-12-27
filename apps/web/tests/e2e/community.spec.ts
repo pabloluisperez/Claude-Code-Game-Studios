@@ -70,6 +70,9 @@ test('test_community_visit_fan_and_ghost_challenge_flow', async ({ browser }) =>
   await b.goto(`/comunidad/${code}`);
   await b.getByRole('button', { name: /retar!/i }).click();
   await expect(b.getByRole('alert')).toContainText(/ya has retado hoy/i);
+  // Head-to-head card: the challenge just played, from B's perspective.
+  await expect(b.getByRole('heading', { name: /cara a cara/i })).toBeVisible();
+  await expect(b.getByTestId('h2h-summary')).toContainText('en 1 partido');
 
   // ── A gets a nav badge, then sees the challenge (tagged new) and can return it ──
   await a.goto('/dashboard');

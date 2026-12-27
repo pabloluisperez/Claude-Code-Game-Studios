@@ -18,6 +18,7 @@ import { advanceDays, daysUntilNextBoundary } from './advance-orchestrator';
 import { playSingleFixture } from './match-day-runner';
 import { emitUserMatchResultEffects } from './user-match-result';
 import { cupTick, currentCup, joinCup, legFor } from './cup';
+import { seasonTick } from './elo-season';
 import { cupEntries, cupTies } from '@smt/db';
 
 // ── Identity generation ────────────────────────────────────────────────────
@@ -288,6 +289,7 @@ export async function botTick(o: TickOptions = {}): Promise<{ advanced: number; 
   const bots = await db.select({ id: users.id, username: users.username, createdAt: users.createdAt }).from(users).where(eq(users.isBot, true));
   const out = { advanced: 0, visits: 0, challenges: 0 };
   await cupTick(now).catch((e) => log(`cupTick: ${(e as Error).message}`));
+  await seasonTick(now).catch((e) => log(`seasonTick: ${(e as Error).message}`));
   for (const b of bots) {
     const p = personalityOf(b.id);
     if (!o.anyHour && !isAwake(p, hour)) continue;
