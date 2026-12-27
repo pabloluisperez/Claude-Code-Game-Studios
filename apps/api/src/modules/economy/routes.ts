@@ -16,8 +16,8 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
-import { and, desc, eq } from 'drizzle-orm';
-import { db, sponsors, playthroughs, worldSnapshots } from '@smt/db';
+import { desc, eq } from 'drizzle-orm';
+import { db, sponsors, worldSnapshots } from '@smt/db';
 import {
   applyFreezeDecision,
   INITIAL_PAYROLL_FREEZE_STATE,

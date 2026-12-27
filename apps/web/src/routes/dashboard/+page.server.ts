@@ -46,16 +46,11 @@ export const load: PageServerLoad = async ({ parent, url }) => {
 
   // Pablo 2026-05-26: real fitness from players (not the stuck cascade node).
   // Compute squad avg + starters avg (top 11 by skill as a proxy for the XI).
-  const { players: playersTable, clubs: clubsTable } = await import('@smt/db');
+  const { players: playersTable } = await import('@smt/db');
   const rosterFitness = await db
     .select({ fitness: playersTable.fitness, skill: playersTable.skill })
     .from(playersTable)
     .where(eq(playersTable.clubId, activePlaythrough.clubId));
-  const [clubLineup] = await db
-    .select({ ids: clubsTable.startingLineupPlayerIds })
-    .from(clubsTable)
-    .where(eq(clubsTable.id, activePlaythrough.clubId))
-    .limit(1);
   const squadCount = rosterFitness.length;
   const squadFitnessAvg =
     squadCount > 0 ? Math.round(rosterFitness.reduce((s, p) => s + p.fitness, 0) / squadCount) : 0;

@@ -25,7 +25,6 @@ import type {
   MatchInput,
   MatchOutcome,
   PlayerSlot,
-  PlayerStats,
   Position,
 } from './football-types.js';
 import { createMatchSimContext } from './match-prng.js';

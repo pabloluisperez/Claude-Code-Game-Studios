@@ -12,11 +12,10 @@
  * Control Manifest: 2026-05-19
  */
 
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { calendarEvents } from '@smt/db';
 import type { db as DBType } from '@smt/db';
 import {
-  resolveDefault,
   resolveEvent,
   resolveTransferWindow,
   type EventDecisionPayload,

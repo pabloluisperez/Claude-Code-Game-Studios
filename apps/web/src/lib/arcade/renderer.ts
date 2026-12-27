@@ -111,7 +111,7 @@ export class ArcadeRenderer {
 
   /** World (engine metres) → screen-space metres. */
   private px(x: number, y: number): number { return this.flip ? W - y : y; }
-  private py(x: number, y: number): number { return this.flip ? x : L - x; }
+  private py(x: number, _y: number): number { return this.flip ? x : L - x; }
 
   async init(container: HTMLElement): Promise<void> {
     const app = new Application();

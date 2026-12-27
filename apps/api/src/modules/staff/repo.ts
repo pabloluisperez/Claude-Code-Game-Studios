@@ -9,7 +9,7 @@ import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { NewStaff, Staff, NewStaffMessage, StaffMessage } from '@smt/db';
 import { staff, staffMessages } from '@smt/db';
 import type { db as DBType } from '@smt/db';
-import type { StaffRole, StaffQualityTier } from '@smt/shared';
+import type { StaffRole } from '@smt/shared';
 
 type Tx = Parameters<Parameters<typeof DBType.transaction>[0]>[0];
 

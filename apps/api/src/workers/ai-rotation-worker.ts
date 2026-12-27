@@ -24,7 +24,7 @@
 
 import type { Job } from 'bullmq';
 import type { Logger } from 'pino';
-import { db, clubs, players, playthroughs, transferOffers, eq, and, isNull, ne } from '@smt/db';
+import { db, clubs, players, playthroughs, eq, and, isNull, ne } from '@smt/db';
 import {
   createSeededRng,
   computeSquadGaps,
@@ -292,7 +292,6 @@ async function processOneAiClub(ctx: {
   const wageOfferEurKWeek = Math.ceil(target.wageExpectationEurKWeek * wagePremiumFactor);
 
   // 9. Submit offer — ALREADY_PENDING_OFFER is a graceful no-op.
-  const WINDOW_ID = `${playthroughId.slice(0, 8)}-${week}-ai`;
   const result = await deps.makeOffer({
     clubId: club.id,
     playerId: target.id,

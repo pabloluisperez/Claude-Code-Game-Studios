@@ -19,7 +19,6 @@
 
 import type {
   TVDivision,
-  TVMidseasonOfferPayload,
   TVPostPhaseResult,
   TVPrePhaseResult,
   TVStatus,

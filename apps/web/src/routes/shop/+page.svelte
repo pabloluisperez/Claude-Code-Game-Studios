@@ -22,9 +22,6 @@
     { item: 'water', icon: '💧', label: 'Agua', key: 'concessionWaterPrice' },
   ] as const;
 
-  type Club = NonNullable<Extract<PageData, { hasPlaythrough: true }>['club']>;
-  function field<K extends keyof Club>(c: Club, k: K): Club[K] { return c[k]; }
-
   // Local slider state. Initialized from the club's SAVED prices on load (the
   // old `||=` effect never overrode the non-zero defaults, so sliders ignored
   // saved values; concessions weren't initialized at all). Pablo 2026-05-30.

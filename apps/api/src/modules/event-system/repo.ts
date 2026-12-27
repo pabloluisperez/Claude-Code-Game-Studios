@@ -87,8 +87,8 @@ export async function getRecentResolved(
 export async function markResolved(
   tx: Tx,
   eventId: string,
-  resolvedChoice: string,
-  resolvedDeltas: Readonly<Record<string, number>>,
+  _resolvedChoice: string,
+  _resolvedDeltas: Readonly<Record<string, number>>,
 ): Promise<void> {
   await tx
     .update(calendarEvents)

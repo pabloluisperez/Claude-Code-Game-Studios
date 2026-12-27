@@ -135,23 +135,6 @@ async function readClubBalance(tx: Tx, clubId: string): Promise<number> {
   return clubRows[0].budget;
 }
 
-/** Counts complete items in a given track for a club. */
-async function countCompletedByTrack(
-  tx: Tx,
-  clubId: string,
-  track: Track,
-): Promise<number> {
-  // Use direct SQL count for efficiency.
-  const result = await tx.execute(
-    sql`SELECT COUNT(*)::int AS count FROM stadium_upgrade_items
-        WHERE club_id = ${clubId} AND track = ${track} AND status = 'complete'`,
-  );
-  // node-postgres returns rows as objects keyed by column name.
-  // The shape comes back as a plain QueryResult-like: rows[0].count.
-  const rows = (result as unknown as { rows?: Array<{ count: number }> }).rows ?? (result as unknown as Array<{ count: number }>);
-  return rows[0]?.count ?? 0;
-}
-
 /** Checks that ≥1 item from the previous tier of the same track is complete.
  *  Tier 1 always satisfies prereq (no previous tier). */
 async function hasPrereqInPrevLevel(

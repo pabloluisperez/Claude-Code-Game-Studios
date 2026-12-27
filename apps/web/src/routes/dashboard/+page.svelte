@@ -9,7 +9,7 @@
   import type { PageData } from './$types';
   import { enhance, applyAction } from '$app/forms';
   import { page } from '$app/stores';
-  import { generateHeadlines, weekToDate } from '@smt/shared';
+  import { generateHeadlines } from '@smt/shared';
   import AdvanceTransition from '$lib/components/advance-transition.svelte';
   import { formatEurK } from '$lib/format';
   import { eventDisplay } from '$lib/event-labels';
@@ -131,11 +131,6 @@
       trainingIntensity: data.worldState?.training_intensity,
       fanMomentum: data.worldState?.fan_momentum,
     });
-  });
-
-  const nextWeekDateDisplay = $derived.by(() => {
-    if (!data.hasPlaythrough) return '';
-    return weekToDate(data.week + 1).display;
   });
 
   interface NodeReading {
@@ -277,28 +272,6 @@
       case 'ambient': return 'Ambiente';
       default: return tag;
     }
-  }
-
-  function outcomeBadge(outcome: 'win' | 'draw' | 'loss' | null): string {
-    if (outcome === 'win') return 'badge-success';
-    if (outcome === 'loss') return 'badge-error';
-    if (outcome === 'draw') return 'badge-warning';
-    return 'badge-ghost';
-  }
-  function outcomeLabel(outcome: 'win' | 'draw' | 'loss' | null): string {
-    if (outcome === 'win') return 'Victoria';
-    if (outcome === 'loss') return 'Derrota';
-    if (outcome === 'draw') return 'Empate';
-    return '—';
-  }
-
-  function eventIcon(type: string): string {
-    if (type.startsWith('season_'))    return '🗓';
-    if (type.startsWith('transfer_'))  return '💼';
-    if (type.startsWith('sponsor_'))   return '🤝';
-    if (type.startsWith('board_'))     return '🏛';
-    if (type.startsWith('tv_'))        return '📺';
-    return '•';
   }
 
   /**

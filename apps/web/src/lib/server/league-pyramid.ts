@@ -252,9 +252,8 @@ export async function persistPyramid(
     excludeNames: args.excludeClubNames,
   });
 
-  // Map division key (tier:groupIndex) → division UUID.
+  // Division key (tier:groupIndex).
   const divKey = (t: number, g: number) => `${t}:${g}`;
-  const divIdByKey = new Map(divisionRows.map((d) => [divKey(d.tier, d.groupIndex), d.id]));
 
   // Bulk-insert AI clubs (lightweight — no players).
   const aiClubRows = await tx

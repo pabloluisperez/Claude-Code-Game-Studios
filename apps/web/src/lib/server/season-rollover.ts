@@ -43,9 +43,7 @@ import {
   desc,
   sql,
   inArray,
-  asc,
   lte,
-  type Db,
 } from '@smt/db';
 import {
   generateDoubleRoundRobin,
@@ -73,8 +71,6 @@ const TIER_FLOWS: Readonly<Record<number, TierFlow>> = Object.freeze({
   4: { up: 10, down: 25, groupCount: 5,  clubsPerGroup: 18 },
   5: { up: 25, down: 0,  groupCount: 18, clubsPerGroup: 18 },
 });
-
-type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
 export interface RolloverResult {
   rolledOver: boolean;

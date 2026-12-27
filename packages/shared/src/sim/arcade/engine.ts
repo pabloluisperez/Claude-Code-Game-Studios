@@ -30,8 +30,6 @@ import {
   ENERGY_RECOVER,
   FOUL_YELLOW_BASE,
   GK_HOLD_TICKS,
-  GK_REACT_MAX_TICKS,
-  GK_REACT_MIN_TICKS,
   GOAL_CELEBRATION_TICKS,
   GOAL_DEPTH,
   GOAL_HEIGHT,
@@ -89,7 +87,7 @@ import {
   BOX_DEPTH,
   BOX_WIDTH,
 } from './constants.js';
-import { attackGoalX, canAct, closestTo, depthOf, dirOf, emit, GOAL_Y, kickBall, maxSpeed, other, ownGoalX, passTo, playerById, POST_HI, POST_LO, rand, shootAt, toWorld, noise, isHumanSide } from './core.js';
+import { attackGoalX, canAct, closestTo, depthOf, dirOf, emit, GOAL_Y, maxSpeed, other, ownGoalX, passTo, playerById, POST_HI, POST_LO, rand, shootAt, toWorld, noise, isHumanSide } from './core.js';
 import { bestPass, buildTeamCtx, cpuIntent, cpuShoot, cpuTakeRestart, reactTicksFor, type Intent } from './ai.js';
 import { deriveArcadeAttrs } from './attributes.js';
 import { FORMATIONS } from './formations.js';

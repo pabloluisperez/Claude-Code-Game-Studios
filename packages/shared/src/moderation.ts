@@ -26,6 +26,7 @@ function normalise(s: string): string {
     .replace(/ñ/g, '\u0001') // keep ñ (coño ≠ cono) through accent stripping
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
+    // eslint-disable-next-line no-control-regex -- \u0001 is our own ñ placeholder from two lines up
     .replace(/\u0001/g, 'ñ')
     .replace(/[01345!7@$]/g, (c) => LEET[c] ?? c)
     .replace(/(.)\1{2,}/g, '$1$1'); // fuuuuck → fuuck

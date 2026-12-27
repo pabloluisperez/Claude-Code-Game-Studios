@@ -24,7 +24,6 @@ import {
   players,
   scoutingActions,
   staff,
-  worldSnapshots,
   playthroughs,
   transferOffers,
 } from '@smt/db';

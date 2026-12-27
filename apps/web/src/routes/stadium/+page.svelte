@@ -41,11 +41,6 @@
     return `/sprites/city-hd/stadium-v${clamped}.png`;
   }
 
-  function formatEur(amount: number): string {
-    if (amount >= 1_000_000) return `${(amount / 1_000_000).toFixed(1)} M€`;
-    if (amount >= 1_000) return `${Math.round(amount / 1_000)} k€`;
-    return `${amount} €`;
-  }
 
   // Estimated cost lookup (server should ideally provide; for v1.1 we hard-code
   // the same formula as F4 with no modifiers for display only — the actual

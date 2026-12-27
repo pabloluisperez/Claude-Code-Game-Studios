@@ -55,7 +55,6 @@
     pendingSponsorOffersCount,
     activeStaff,
     playerWagesEurK,
-    staffCostEurK,
   }: Props = $props();
 
   // The maximum potential savings if we downgraded every tier-3 + tier-2 staff

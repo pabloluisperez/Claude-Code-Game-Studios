@@ -594,7 +594,7 @@ export function computeInjuryRiskDelta(
     if (e.type === 'injury') injuries += 1;
     else if (e.type === 'yellow_card') yellows += 1;
   }
-  let delta =
+  const delta =
     injuries * F9_INJURY_WEIGHT +
     (yellows > F9_HIGH_INTENSITY_THRESHOLD ? F9_HIGH_INTENSITY_BONUS : 0);
   if (delta < INJURY_RISK_DELTA_MIN) return INJURY_RISK_DELTA_MIN;

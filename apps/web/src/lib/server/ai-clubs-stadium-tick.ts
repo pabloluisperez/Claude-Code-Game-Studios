@@ -18,7 +18,7 @@
  * to `defaultPromoteTier` in tier-evaluator.ts.
  */
 
-import { and, eq, ne, sql, db as dbClient, stadiumUpgradeItems, clubs } from '@smt/db';
+import { and, eq, sql, db as dbClient, stadiumUpgradeItems, clubs } from '@smt/db';
 
 const STADIUM_HALT_BALANCE_THRESHOLD = -500; // €K; matches GDD §3.1.7
 const STADIUM_TRACK_TO_COUNTER: Record<
@@ -31,11 +31,6 @@ const STADIUM_TRACK_TO_COUNTER: Record<
   training: 'training_facility_level',
   academy: 'youth_academy_level',
 };
-
-function installmentEurK(totalCost: number, durationWeeks: number): number {
-  if (durationWeeks <= 0) return totalCost;
-  return Math.round(totalCost / durationWeeks);
-}
 
 /**
  * Read the latest financial_balance for a club from its world_snapshot.

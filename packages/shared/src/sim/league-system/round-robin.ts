@@ -46,7 +46,6 @@ export function generateRoundRobin(args: Readonly<RoundRobinArgs>): readonly Fix
   }
   const n = ids.length;
   const matchdaysPerLeg = n - 1;
-  const totalMatchdays = 2 * matchdaysPerLeg;
   const fixtures: FixtureDraft[] = [];
 
   // Circle method: build a working slot array where index 0 is fixed and

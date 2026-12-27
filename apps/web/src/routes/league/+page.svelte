@@ -11,29 +11,9 @@
 -->
 <script lang="ts">
   import type { PageData } from './$types';
-  import { onMount } from 'svelte';
   import ClubShield from '$lib/components/club-shield.svelte';
   let { data }: { data: PageData } = $props();
 
-  // Fixtures the user has already watched this session.
-  let seenFixtures = $state<Set<string>>(new Set());
-  onMount(() => {
-    if (typeof sessionStorage === 'undefined') return;
-    const out = new Set<string>();
-    for (let i = 0; i < sessionStorage.length; i++) {
-      const k = sessionStorage.key(i);
-      if (k?.startsWith('tsm-seen-fixture:') && sessionStorage.getItem(k) === '1') {
-        out.add(k.slice('tsm-seen-fixture:'.length));
-      }
-    }
-    seenFixtures = out;
-  });
-
-  function shouldHideScore(fx: { week: number; id: string }): boolean {
-    if (!data.hasPlaythrough) return false;
-    if (fx.week !== data.currentWeek) return false;
-    return !seenFixtures.has(fx.id);
-  }
 
   const myClubId = $derived(data.hasPlaythrough ? data.myClubId : '');
 
@@ -58,9 +38,6 @@
     return map;
   }
 
-  const pastByMatchday = $derived(
-    data.hasPlaythrough ? groupByMatchday(data.pastFixtures) : new Map(),
-  );
   const upcomingByMatchday = $derived(
     data.hasPlaythrough ? groupByMatchday(data.upcomingFixtures) : new Map(),
   );
@@ -89,37 +66,6 @@
     data.hasPlaythrough ? (tierMap.get(data.viewingTier)?.groupCount ?? 1) : 1,
   );
 
-  // Pablo 2026-05-26: click on a played fixture → show goals/cards/injuries.
-  type MatchEvent = {
-    minute: number;
-    type: 'goal' | 'yellow_card' | 'red_card' | 'injury';
-    team: 'home' | 'away';
-    playerName?: string;
-    playerId?: string;
-  };
-  let openFixture = $state<FixtureRow | null>(null);
-  const openFixtureEvents = $derived.by<MatchEvent[]>(() => {
-    if (!openFixture) return [];
-    const raw = (openFixture as { matchOutcomeData?: { events?: MatchEvent[] } }).matchOutcomeData;
-    const evts = raw?.events ?? [];
-    return [...evts].sort((a, b) => a.minute - b.minute);
-  });
-  function eventIcon(type: MatchEvent['type']): string {
-    switch (type) {
-      case 'goal': return '⚽';
-      case 'yellow_card': return '🟨';
-      case 'red_card': return '🟥';
-      case 'injury': return '🤕';
-    }
-  }
-  function eventLabel(type: MatchEvent['type']): string {
-    switch (type) {
-      case 'goal': return 'Gol';
-      case 'yellow_card': return 'Amarilla';
-      case 'red_card': return 'Roja';
-      case 'injury': return 'Lesión';
-    }
-  }
 
   function zoneClass(idx: number, total: number): string {
     if (idx < 3) return 'bg-success/5';

@@ -179,16 +179,6 @@ const guardHasMatch = (_prevState: Readonly<WorldState>, ctx: SimContext): boole
 const guardCorruptionDecay = (prevState: Readonly<WorldState>, _ctx: SimContext): boolean =>
   prevState.corruption_exposure < 80;
 
-// ── Placeholder transferFn factory ───────────────────────────────────────────
-
-function notYetImplemented(storyId: string): () => never {
-  return (): never => {
-    throw new Error(
-      `transferFn not yet implemented — see story ${storyId} for the formula body.`
-    );
-  };
-}
-
 // ── CASCADA_FC_GRAPH ──────────────────────────────────────────────────────────
 
 /**

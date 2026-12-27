@@ -14,7 +14,7 @@
  * Control Manifest: 2026-05-19
  */
 
-import { and, eq, isNull, lt, sql } from 'drizzle-orm';
+import { and, eq, isNull, lt } from 'drizzle-orm';
 import type { Queue } from 'bullmq';
 import { db, matchSessions } from '@smt/db';
 import type { MatchJobPayload } from './match-worker.js';

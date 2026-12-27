@@ -14,7 +14,7 @@
  */
 
 import type { SimContext } from '../cascade-types.js';
-import { computeSkill, type Position, type PositionStats, SKILL_MAX, SKILL_MIN } from './skill.js';
+import { type Position, type PositionStats, SKILL_MAX, SKILL_MIN } from './skill.js';
 import { pickName } from './name-pool.js';
 
 /**
@@ -286,11 +286,9 @@ export function generateRoster(args: GenerateRosterArgs): GeneratedPlayer[] {
 
   // Build position list according to quotas, scaled to roster size
   const positionList: Position[] = [];
-  let total = 0;
   for (const [pos, quota] of Object.entries(POSITION_QUOTAS) as [Position, number][]) {
     const count = Math.round((quota / DEFAULT_ROSTER_SIZE) * size);
     for (let i = 0; i < count; i++) positionList.push(pos);
-    total += count;
   }
   // Pad/trim to exact `size` (rounding may cause ±1)
   while (positionList.length < size) positionList.push('MID');

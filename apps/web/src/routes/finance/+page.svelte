@@ -78,8 +78,6 @@
       : [],
   );
 
-  const cashflowMax = $derived(Math.max(...cashflowSeries.map(Math.abs), 1));
-
   const statusName = ['Sano', 'En Riesgo', 'Crisis', 'Quiebra'];
   const statusClass = ['alert-success', 'alert-warning', 'alert-error', 'alert-error'];
 

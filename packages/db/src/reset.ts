@@ -46,13 +46,11 @@ const TABLES = [
 async function main() {
   const list = TABLES.map((t) => `"${t}"`).join(', ');
   await db.execute(sql.raw(`TRUNCATE ${list} RESTART IDENTITY CASCADE`));
-  // eslint-disable-next-line no-console
   console.log(`DB reset — ${TABLES.length} tablas vaciadas. Regístrate de nuevo y crea carrera.`);
   process.exit(0);
 }
 
 main().catch((e) => {
-  // eslint-disable-next-line no-console
   console.error('DB reset failed:', e instanceof Error ? e.message : e);
   process.exit(1);
 });

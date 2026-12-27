@@ -11,14 +11,8 @@ import {
   worldSnapshots,
   managerProfiles,
   leagues,
-  divisions,
-  seasons,
-  fixtures,
-  standings,
   calendarEvents,
   staff,
-  eq,
-  desc,
 } from '@smt/db';
 import {
   defaultWorldState,

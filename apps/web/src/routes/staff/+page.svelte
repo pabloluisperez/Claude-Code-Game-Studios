@@ -84,7 +84,6 @@
       'Trabaja con la plantilla en la pizarra y en el vestuario. Detecta tensiones internas y propone ajustes tácticos.',
   };
 
-  type RoleInfo = Extract<PageData, { hasPlaythrough: true }>['roles'][number];
   type StaffRow = Extract<PageData, { hasPlaythrough: true }>['activeStaff'][number];
 
   function staffForRole(role: string): StaffRow | undefined {

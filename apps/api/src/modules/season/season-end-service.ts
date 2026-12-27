@@ -14,7 +14,7 @@
  * Control Manifest: 2026-05-19
  */
 
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { divisions, fixtures, players, seasons, standings } from '@smt/db';
 import type { db as DBType } from '@smt/db';
 import {

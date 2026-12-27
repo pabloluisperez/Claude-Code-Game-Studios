@@ -78,7 +78,6 @@
     msPerDay = 5000,
     matchPendingThisAdvance = false,
     submitting = false,
-    onComplete,
     onMatchChoice,
     onCancel,
   }: Props = $props();

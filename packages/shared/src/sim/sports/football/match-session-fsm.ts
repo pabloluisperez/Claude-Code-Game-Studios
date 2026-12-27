@@ -27,7 +27,6 @@ import type {
   MatchSessionSnapshot,
   MatchSessionState,
   PlayerSlot,
-  PlayerStats,
   Position,
   TeamInstruction,
 } from './football-types.js';
@@ -840,7 +839,7 @@ export function advanceTick(
   }
 
   // Apply incoming decisions to the snapshot (lineup/formation/instruction)
-  let working = applyDecisions(snapshot, decisions, input.playerClubSide);
+  const working = applyDecisions(snapshot, decisions, input.playerClubSide);
 
   // Rehydrate the PRNG from the captured state
   const { ctx, rng } = createMatchSimContextFromSnapshot(
