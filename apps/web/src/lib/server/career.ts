@@ -196,6 +196,9 @@ export async function createCareer(userId: string, c: NewCareer): Promise<string
         rng,
         seasonStartWeek: SEASON_START_WEEK,
         excludeClubNames: new Set([clubName, ...aiSeeds.map((s) => s.name)]),
+        // The 17 rivals above (full rosters) ARE the user's group — before,
+        // the pyramid generated 17 other ones and these never played.
+        userGroupAiClubIds: aiClubRows.map((r) => r.id),
       });
 
       // Season objective for the player (persisted as a NOTIFY event so the

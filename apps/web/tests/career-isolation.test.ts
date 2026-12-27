@@ -179,6 +179,23 @@ describe.skipIf(!hasDb)('career isolation (DB)', () => {
     expect(await fixturesOf(b)).toEqual(bFixturesBefore);
   }, 600_000);
 
+  it('test_career_every_created_club_plays_in_the_league', async () => {
+    const { db, clubs, players, eq, sql } = await import('@smt/db');
+    // Every club the career created is in its standings (no dead clubs)…
+    const owned = await db.select({ id: clubs.id }).from(clubs).where(eq(clubs.playthroughId, a));
+    const inLeague = new Set((await clubsOf(a)).map((c) => c.id));
+    expect(owned.length).toBeGreaterThan(100);
+    expect(owned.filter((c) => !inLeague.has(c.id))).toEqual([]);
+    // …and every club with a roster is one of them (the user's group rivals).
+    const withRoster = await db
+      .select({ clubId: players.clubId, n: sql<number>`count(*)::int` })
+      .from(players)
+      .where(eq(players.playthroughId, a))
+      .groupBy(players.clubId);
+    expect(withRoster.length).toBeGreaterThanOrEqual(18); // 18 at creation; rollover adds more
+    expect(withRoster.every((r) => inLeague.has(r.clubId) && r.n >= 11)).toBe(true);
+  });
+
   it('test_career_isolation_deleting_a_user_deletes_its_clubs', async () => {
     const { db, users, playthroughs, clubs, eq, inArray, sql } = await import('@smt/db');
     // Arrange
